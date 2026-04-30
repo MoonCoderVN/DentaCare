@@ -71,7 +71,7 @@ export const getReports = async (req, res, next) => {
         const targetYear = parseInt(year) || now.getFullYear();
         const targetMonth = parseInt(month) || (now.getMonth() + 1);
 
-        let start, end, groupStage, labelField;
+        let start, end;
 
         if (type === "day") {
             // Group by day within a specific month
@@ -93,27 +93,35 @@ export const getReports = async (req, res, next) => {
             }
         }
 
-        const dateMatch = {
-            $match: {
-                $or: [
-                    { appointmentDate: { $gte: start, $lte: end } },
-                    { date: { $gte: start, $lte: end } },
-                ],
+        const effectiveDateStage = {
+            $addFields: {
+                effectiveDate: { $ifNull: ["$appointmentDate", "$date"] },
             },
         };
 
+        const dateMatch = {
+            $match: {
+                effectiveDate: { $gte: start, $lte: end },
+            },
+        };
+
+        const isDailyGrouping = type === "day" || period === "week" || period === "month";
+        const groupKey = isDailyGrouping
+            ? { $dayOfMonth: "$effectiveDate" }
+            : { $month: "$effectiveDate" };
+
         const rawData = await Appointment.aggregate([
+            effectiveDateStage,
             dateMatch,
             {
                 $group: {
-                    _id: type === "day" || period === "week" || period === "month" 
-                        ? { $dayOfMonth: { $toDate: { $ifNull: ["$appointmentDate", "$date"] } } }
-                        : { $month: { $toDate: { $ifNull: ["$appointmentDate", "$date"] } } },
+                    _id: groupKey,
                     total: { $sum: 1 },
                     completed: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
                     cancelled: { $sum: { $cond: [{ $eq: ["$status", "cancelled"] }, 1, 0] } },
                     pending: { $sum: { $cond: [{ $in: ["$status", ["pending", "rescheduled"]] }, 1, 0] } },
                     confirmed: { $sum: { $cond: [{ $eq: ["$status", "confirmed"] }, 1, 0] } },
+                    inProgress: { $sum: { $cond: [{ $eq: ["$status", "in_progress"] }, 1, 0] } },
                 },
             },
             { $sort: { _id: 1 } },
@@ -121,6 +129,7 @@ export const getReports = async (req, res, next) => {
 
         // ── Service distribution (pie chart) ──
         const serviceDistribution = await Appointment.aggregate([
+            effectiveDateStage,
             dateMatch,
             { $match: { status: { $nin: ["cancelled"] } } },
             { $group: { _id: "$serviceId", count: { $sum: 1 } } },
@@ -134,7 +143,7 @@ export const getReports = async (req, res, next) => {
                     as: "service",
                 },
             },
-            { $unwind: { path: "$service", preserveNullAndEmpty: true } },
+            { $unwind: { path: "$service", preserveNullAndEmptyArrays: true } },
             {
                 $project: {
                     name: { $ifNull: ["$service.name", "Khác"] },
@@ -145,26 +154,39 @@ export const getReports = async (req, res, next) => {
 
         // ── Appointments by status ──
         const appointmentsByStatus = (await Appointment.aggregate([
+            effectiveDateStage,
             dateMatch,
             { $group: { _id: "$status", count: { $sum: 1 } } },
+            { $sort: { _id: 1 } },
         ])).map((s) => ({
             status: s._id,
             count: s.count,
         }));
 
         // ── Main Chart Data (monthlyAppointments for UI) ──
-        const isDailyGrouping = type === "day" || period === "week" || period === "month";
         const mainChartPipeline = [
+            effectiveDateStage,
             dateMatch,
             {
+                $lookup: {
+                    from: "services",
+                    localField: "serviceId",
+                    foreignField: "_id",
+                    as: "service",
+                },
+            },
+            { $unwind: { path: "$service", preserveNullAndEmptyArrays: true } },
+            {
                 $group: {
-                    _id: isDailyGrouping
-                        ? { $dayOfMonth: { $toDate: { $ifNull: ["$appointmentDate", "$date"] } } }
-                        : { $month: { $toDate: { $ifNull: ["$appointmentDate", "$date"] } } },
+                    _id: groupKey,
                     count: { $sum: 1 },
                     revenue: {
                         $sum: {
-                            $cond: [{ $eq: ["$status", "completed"] }, 1, 0],
+                            $cond: [
+                                { $eq: ["$status", "completed"] },
+                                { $ifNull: ["$service.price", 0] },
+                                0,
+                            ],
                         },
                     },
                 },
@@ -175,12 +197,10 @@ export const getReports = async (req, res, next) => {
         const monthNames = ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12"];
         const mainChartRaw = await Appointment.aggregate(mainChartPipeline);
 
-        const avgPrice = (await Service.aggregate([{ $group: { _id: null, avg: { $avg: "$price" } } }]))[0]?.avg || 500000;
-        
         const monthlyAppointments = mainChartRaw.map((m) => ({
             month: isDailyGrouping ? `Ngày ${m._id}` : monthNames[(m._id || 1) - 1],
             count: m.count,
-            revenue: m.count * avgPrice,
+            revenue: m.revenue || 0,
         }));
 
         // ── Patient growth (cumulative by month) ──
@@ -207,17 +227,11 @@ export const getReports = async (req, res, next) => {
         weekStart.setDate(weekStart.getDate() - 6);
         weekStart.setHours(0, 0, 0, 0);
         const weeklyRaw = await Appointment.aggregate([
-            {
-                $match: {
-                    $or: [
-                        { appointmentDate: { $gte: weekStart } },
-                        { date: { $gte: weekStart } },
-                    ],
-                },
-            },
+            effectiveDateStage,
+            { $match: { effectiveDate: { $gte: weekStart } } },
             {
                 $group: {
-                    _id: { $dayOfWeek: { $toDate: { $ifNull: ["$appointmentDate", "$date"] } } },
+                    _id: { $dayOfWeek: "$effectiveDate" },
                     appointments: { $sum: 1 },
                 },
             },

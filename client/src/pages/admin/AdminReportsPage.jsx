@@ -36,6 +36,7 @@ import {
   Area,
 } from "recharts";
 import axiosInstance from "@/services/axiosInstance";
+import { toast } from "sonner";
 
 const COLORS = ["#0088FE", "#00C49F", "#FFBB28", "#FF8042", "#8884D8", "#82CA9D"];
 
@@ -46,6 +47,8 @@ const statusLabels = {
   cancelled: "Đã hủy",
   rescheduled: "Đổi lịch",
 };
+
+statusLabels.in_progress = "Đang khám";
 
 const MONTH_NAMES = ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12"];
 
@@ -63,6 +66,7 @@ export default function AdminReportsPage() {
   const [statsData, setStatsData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
   const formatCurrency = (value) =>
     new Intl.NumberFormat("vi-VN", {
@@ -79,23 +83,39 @@ export default function AdminReportsPage() {
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
 
-      try {
-        const [reportsRes, statsRes] = await Promise.all([
-          axiosInstance.get(
-            `/admin/reports?type=${reportType}&year=${year}&month=${month}&period=${period}`
-          ),
-          axiosInstance.get("/admin/stats"),
-        ]);
+      const [reportsResult, statsResult] = await Promise.allSettled([
+        axiosInstance.get(
+          `/admin/reports?type=${reportType}&year=${year}&month=${month}&period=${period}`
+        ),
+        axiosInstance.get("/admin/stats"),
+      ]);
 
-        setReportData(reportsRes.data.data || null);
-        setStatsData(statsRes.data.data || null);
-      } catch (error) {
-        console.error("Error fetching report data:", error);
-        // Keep existing data if refresh fails
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
+      const errors = [];
+
+      if (reportsResult.status === "fulfilled") {
+        setReportData(reportsResult.value.data.data || null);
+      } else {
+        console.error("Error fetching admin reports:", reportsResult.reason);
+        errors.push("Không tải được dữ liệu biểu đồ báo cáo.");
       }
+
+      if (statsResult.status === "fulfilled") {
+        setStatsData(statsResult.value.data.data || null);
+      } else {
+        console.error("Error fetching admin stats:", statsResult.reason);
+        errors.push("Không tải được thống kê tổng quan.");
+      }
+
+      if (errors.length > 0) {
+        const message = errors.join(" ");
+        setErrorMessage(message);
+        if (isRefresh) toast.error(message);
+      } else {
+        setErrorMessage("");
+      }
+
+      setLoading(false);
+      setRefreshing(false);
     },
     [reportType, year, month, period]
   );
@@ -124,6 +144,7 @@ export default function AdminReportsPage() {
     cancelled: item.cancelled || 0,
     pending: item.pending || 0,
     confirmed: item.confirmed || 0,
+    inProgress: item.inProgress || 0,
   }));
 
   // Summary stats
@@ -251,6 +272,14 @@ export default function AdminReportsPage() {
         </div>
       </div>
 
+      {errorMessage && (
+        <Card className="border-destructive/30 bg-destructive/5">
+          <CardContent className="py-3 text-sm text-destructive">
+            {errorMessage}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Summary Cards */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <Card>
@@ -342,6 +371,7 @@ export default function AdminReportsPage() {
                   <Tooltip />
                   <Legend />
                   <Bar dataKey="completed" fill="#00C49F" name="Hoàn thành" radius={[2, 2, 0, 0]} />
+                  <Bar dataKey="inProgress" fill="#0088FE" name="Đang khám" radius={[2, 2, 0, 0]} />
                   <Bar dataKey="pending" fill="#FFBB28" name="Chờ xác nhận" radius={[2, 2, 0, 0]} />
                   <Bar dataKey="cancelled" fill="#FF8042" name="Đã hủy" radius={[2, 2, 0, 0]} />
                 </BarChart>
