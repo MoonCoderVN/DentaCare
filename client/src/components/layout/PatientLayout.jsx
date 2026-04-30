@@ -1,7 +1,6 @@
 // client/src/components/layout/PatientLayout.jsx
 import Sidebar from "./Sidebar";
 import { Outlet } from "react-router-dom";
-import ChatbotWidget from "../chatbot/ChatbotWidget";
 
 const PatientLayout = () => {
   return (
@@ -12,8 +11,6 @@ const PatientLayout = () => {
           <Outlet />
         </div>
       </main>
-      {/* ChatbotWidget hiển thị trên tất cả các trang patient */}
-      <ChatbotWidget />
     </div>
   );
 };

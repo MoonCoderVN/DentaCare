@@ -1,0 +1,17 @@
+import { useLocation } from "react-router-dom";
+import ChatbotWidget from "./ChatbotWidget";
+
+const hiddenRoutes = new Set([
+  "/login",
+  "/register",
+]);
+
+export default function RouteAwareChatbot() {
+  const { pathname } = useLocation();
+
+  if (hiddenRoutes.has(pathname)) {
+    return null;
+  }
+
+  return <ChatbotWidget />;
+}

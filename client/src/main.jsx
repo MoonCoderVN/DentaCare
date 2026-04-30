@@ -5,7 +5,7 @@ import { AuthProvider } from "./context/AuthContext";
 import { ChatProvider } from "./context/ChatContext";
 import { Toaster } from "sonner";
 import App from "./App";
-import ChatbotWidget from "./components/chatbot/ChatbotWidget";
+import RouteAwareChatbot from "./components/chatbot/RouteAwareChatbot";
 import "./index.css";
 
 ReactDOM.createRoot(document.getElementById("root")).render(
@@ -14,7 +14,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
       <AuthProvider>
         <ChatProvider>
           <App />
-          <ChatbotWidget />
+          <RouteAwareChatbot />
           <Toaster richColors position="top-right" />
         </ChatProvider>
       </AuthProvider>
