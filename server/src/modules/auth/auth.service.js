@@ -1,0 +1,166 @@
+import crypto from "crypto";
+import jwt from "jsonwebtoken";
+import User from "../user/user.model.js";
+import Patient from "../patient/patient.model.js";
+import { generateAccessToken, generateRefreshToken } from "../../utils/generateToken.js";
+import { sendEmail } from "../../utils/sendEmail.js";
+
+export const register = async (userData) => {
+    const { fullName, email, password, phone } = userData;
+    // NOTE: role không được nhận từ request body.
+    // Public registration luôn tạo tài khoản "patient".
+
+    const userExists = await User.findOne({ email });
+    if (userExists) {
+        throw new Error("User already exists");
+    }
+
+    const user = await User.create({ fullName, email, password, phone, role: "patient" });
+
+    await Patient.create({ userId: user._id });
+
+    const accessToken = generateAccessToken(user._id, user.role);
+    const refreshToken = generateRefreshToken(user._id);
+
+    user.refreshToken = refreshToken;
+    await user.save();
+
+    return {
+        user: { id: user._id, fullName: user.fullName, email: user.email, role: user.role },
+        accessToken,
+        refreshToken,
+    };
+};
+
+export const login = async (email, password) => {
+    const user = await User.findOne({ email }).select("+password");
+
+    if (!user || !(await user.matchPassword(password))) {
+        const err = new Error("Email hoặc mật khẩu không đúng");
+        err.statusCode = 401;
+        throw err;
+    }
+
+    if (user.isActive === false) {
+        const err = new Error("Tài khoản đã bị vô hiệu hoá");
+        err.statusCode = 403;
+        throw err;
+    }
+
+    const accessToken = generateAccessToken(user._id, user.role);
+    const refreshToken = generateRefreshToken(user._id);
+
+    user.refreshToken = refreshToken;
+    await user.save();
+
+    return {
+        user: { id: user._id, fullName: user.fullName, email: user.email, role: user.role },
+        accessToken,
+        refreshToken,
+    };
+};
+
+export const refresh = async (refreshToken) => {
+    if (!refreshToken) {
+        const err = new Error("No refresh token provided");
+        err.statusCode = 401;
+        throw err;
+    }
+
+    // Verify token
+    const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET);
+    
+    // Find user and check if token matches the DB
+    const user = await User.findOne({ _id: decoded.id, refreshToken }).select("+refreshToken");
+    if (!user) {
+        const err = new Error("Invalid refresh token");
+        err.statusCode = 401;
+        throw err;
+    }
+
+    const accessToken = generateAccessToken(user._id, user.role);
+    return { accessToken };
+};
+
+export const logout = async (userId) => {
+    await User.findByIdAndUpdate(userId, { refreshToken: null });
+    return { message: "Logged out successfully" };
+};
+
+// ──────────────────────────────────────────────────────────────────
+// forgotPassword — gửi email reset link
+// BUG FIX: Trước đây tạo nodemailer transporter riêng (duplicate sendEmail.js).
+//          Nay dùng sendEmail utility dùng chung.
+// ──────────────────────────────────────────────────────────────────
+export const forgotPassword = async (email) => {
+    const user = await User.findOne({ email }).select("+resetPasswordToken +resetPasswordExpires");
+    if (!user) {
+        const err = new Error("Email không tồn tại trong hệ thống");
+        err.statusCode = 404;
+        throw err;
+    }
+
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const hashedToken = crypto.createHash("sha256").update(rawToken).digest("hex");
+
+    user.resetPasswordToken = hashedToken;
+    user.resetPasswordExpires = Date.now() + 15 * 60 * 1000; // 15 phút
+    await user.save({ validateBeforeSave: false });
+
+    const resetUrl = `${process.env.CLIENT_URL || "http://localhost:5173"}/reset-password?token=${rawToken}`;
+    const html = `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+            <h2 style="color: #2563eb;">🦷 DentaCare — Đặt lại mật khẩu</h2>
+            <p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn.</p>
+            <p>Click vào link bên dưới để đặt lại mật khẩu (có hiệu lực trong 15 phút):</p>
+            <a href="${resetUrl}"
+               style="display: inline-block; padding: 12px 24px; background: #2563eb; color: white; text-decoration: none; border-radius: 6px; margin: 16px 0;">
+                Đặt lại mật khẩu
+            </a>
+            <p style="color: #6b7280; font-size: 14px;">Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>
+        </div>
+    `;
+
+    const sent = await sendEmail(user.email, "Đặt lại mật khẩu DentaCare", html);
+    if (!sent) {
+        user.resetPasswordToken = undefined;
+        user.resetPasswordExpires = undefined;
+        await user.save({ validateBeforeSave: false });
+        const err = new Error("Không thể gửi email. Vui lòng thử lại sau.");
+        err.statusCode = 500;
+        throw err;
+    }
+
+    return { message: "Email đặt lại mật khẩu đã được gửi" };
+};
+
+// ──────────────────────────────────────────────────────────────────
+// resetPassword — đặt lại mật khẩu bằng token
+// ──────────────────────────────────────────────────────────────────
+export const resetPassword = async (token, newPassword) => {
+    const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
+
+    const user = await User.findOne({
+        resetPasswordToken: hashedToken,
+        resetPasswordExpires: { $gt: Date.now() },
+    }).select("+resetPasswordToken +resetPasswordExpires");
+
+    if (!user) {
+        const err = new Error("Token không hợp lệ hoặc đã hết hạn");
+        err.statusCode = 400;
+        throw err;
+    }
+
+    if (!newPassword || newPassword.length < 6) {
+        const err = new Error("Mật khẩu phải có ít nhất 6 ký tự");
+        err.statusCode = 400;
+        throw err;
+    }
+
+    user.password = newPassword; // pre-save hook sẽ hash
+    user.resetPasswordToken = undefined;
+    user.resetPasswordExpires = undefined;
+    await user.save();
+
+    return { message: "Đặt lại mật khẩu thành công" };
+};

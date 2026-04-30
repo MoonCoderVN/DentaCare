@@ -1,0 +1,202 @@
+import ExamResult from "./examResult.model.js";
+import Appointment from "../appointment/appointment.model.js";
+import Doctor from "../doctor/doctor.model.js";
+import User from "../user/user.model.js";
+import apiResponse from "../../utils/apiResponse.js";
+import { createNotification } from "../notification/notification.service.js";
+import { sendEmail } from "../../utils/sendEmail.js";
+import { nextDateReminderTemplate } from "../../utils/emailTemplates.js";
+
+const BOOKING_URL = `${process.env.CLIENT_URL || "http://localhost:5173"}/patient/book`;
+
+// ──────────────────────────────────────────────────────────────────
+// POST /exam-results — Tạo kết quả khám (doctor only)
+// ──────────────────────────────────────────────────────────────────
+export const createExamResult = async (req, res, next) => {
+    try {
+        const { appointmentId, diagnosis, treatment, prescription, note, nextDate } = req.body;
+
+        if (!appointmentId || !diagnosis || !treatment) {
+            return res.status(400).json({
+                success: false,
+                message: "Vui lòng cung cấp appointmentId, chẩn đoán và phương pháp điều trị"
+            });
+        }
+
+        // Verify appointment tồn tại
+        const appointment = await Appointment.findById(appointmentId);
+        if (!appointment) {
+            return res.status(404).json({ success: false, message: "Không tìm thấy lịch hẹn" });
+        }
+
+        // Verify ownership — bác sĩ chỉ nhập kết quả cho appointment của mình
+        const doctorProfile = await Doctor.findOne({ userId: req.user.id });
+        if (doctorProfile && appointment.doctorId.toString() !== doctorProfile._id.toString()) {
+            return res.status(403).json({
+                success: false,
+                message: "Bạn không có quyền nhập kết quả cho lịch hẹn này"
+            });
+        }
+
+        // Check if exam result already exists
+        const existing = await ExamResult.findOne({ appointmentId });
+        if (existing) {
+            return res.status(400).json({ success: false, message: "Kết quả đã được nhập cho lịch hẹn này" });
+        }
+
+        // Create exam result
+        const examResult = await ExamResult.create({
+            appointmentId,
+            patientId: appointment.patientId,
+            diagnosis,
+            treatment,
+            prescription,
+            note,
+            nextDate: nextDate ? new Date(nextDate) : undefined,
+        });
+
+        // Mark appointment as completed and store diagnosis
+        await Appointment.findByIdAndUpdate(appointmentId, {
+            status: "completed",
+            diagnosis,
+        });
+
+        // ── Thông báo ngày tái khám nếu bác sĩ đặt nextDate ──
+        if (nextDate) {
+            const nextDateObj = new Date(nextDate);
+            const daysLeft = Math.ceil((nextDateObj - new Date()) / (1000 * 60 * 60 * 24));
+            const nextDateFormatted = nextDateObj.toLocaleDateString("vi-VN", {
+                weekday: "long", day: "2-digit", month: "2-digit", year: "numeric",
+            });
+
+            // Lấy email patient để gửi mail
+            const patientUser = await User.findById(appointment.patientId).select("fullName email")
+                .catch(() => null);
+
+            // In-app notification cho patient
+            await createNotification(
+                appointment.patientId,
+                "reminder",
+                "Lịch tái khám của bạn",
+                `Bác sĩ đề nghị bạn tái khám vào ${nextDateFormatted}. Nhớ đặt lịch trước để được ưu tiên.`
+            );
+
+            // Email ngay lập tức cho patient
+            if (patientUser?.email) {
+                const { subject, html } = nextDateReminderTemplate({
+                    patientName: patientUser.fullName || "Bạn",
+                    diagnosis,
+                    nextDateStr: nextDateFormatted,
+                    daysLeft,
+                    bookingUrl: BOOKING_URL,
+                });
+                await sendEmail(patientUser.email, subject, html);
+            }
+
+            // In-app notification cho bác sĩ
+            if (doctorProfile?.userId) {
+                await createNotification(
+                    doctorProfile.userId,
+                    "reminder",
+                    "Nhắc tái khám bệnh nhân",
+                    `Bệnh nhân cần tái khám vào ${nextDateFormatted}. Kiểm tra lại khi đến ngày.`
+                );
+            }
+        }
+
+        const populated = await ExamResult.findById(examResult._id)
+            .populate({
+                path: "appointmentId",
+                populate: {
+                    path: "patientId",
+                    select: "fullName email phone"
+                }
+            });
+
+        return apiResponse(res, 201, "Lưu kết quả khám thành công", populated);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// ──────────────────────────────────────────────────────────────────
+// GET /exam-results/appointment/:appointmentId
+// ──────────────────────────────────────────────────────────────────
+export const getByAppointment = async (req, res, next) => {
+    try {
+        const examResult = await ExamResult.findOne({ appointmentId: req.params.appointmentId });
+        if (!examResult) return res.status(404).json({ success: false, message: "Chưa có kết quả khám" });
+        return apiResponse(res, 200, "Examination result retrieved", examResult);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// ──────────────────────────────────────────────────────────────────
+// PUT /exam-results/:id
+// ──────────────────────────────────────────────────────────────────
+export const updateExamResult = async (req, res, next) => {
+    try {
+        const examResult = await ExamResult.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        if (!examResult) return res.status(404).json({ success: false, message: "Không tìm thấy kết quả khám" });
+        return apiResponse(res, 200, "Examination result updated", examResult);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// ──────────────────────────────────────────────────────────────────
+// GET /exam-results/by-patient?patientId=xxx (doctor/admin)
+// ──────────────────────────────────────────────────────────────────
+export const getByPatient = async (req, res, next) => {
+    try {
+        const { patientId } = req.query;
+        if (!patientId) {
+            return res.status(400).json({ success: false, message: "Thiếu patientId" });
+        }
+
+        // Lấy tất cả appointments của patient
+        const appointments = await Appointment.find({ patientId }).select("_id");
+        const appointmentIds = appointments.map(a => a._id);
+
+        if (appointmentIds.length === 0) {
+            return apiResponse(res, 200, "Lấy kết quả thành công", []);
+        }
+
+        const examResults = await ExamResult.find({
+            appointmentId: { $in: appointmentIds }
+        }).populate({
+            path: "appointmentId",
+            select: "appointmentDate date startTime timeSlot doctorId",
+            populate: {
+                path: "doctorId",
+                select: "userId",
+                populate: {
+                    path: "userId",
+                    select: "fullName"
+                }
+            }
+        }).sort({ createdAt: -1 });
+
+        const results = examResults.map(r => {
+            const appt = r.appointmentId;
+            const apptDate = appt?.appointmentDate || appt?.date;
+            return {
+                _id: r._id,
+                diagnosis: r.diagnosis,
+                treatment: r.treatment,
+                prescription: r.prescription,
+                note: r.note,
+                nextDate: r.nextDate || null,
+                date: apptDate
+                    ? new Date(apptDate).toLocaleDateString("vi-VN")
+                    : "—",
+                doctorName: appt?.doctorId?.userId?.fullName || "Bác sĩ",
+            };
+        });
+
+        return apiResponse(res, 200, "Lấy kết quả thành công", results);
+    } catch (error) {
+        next(error);
+    }
+};

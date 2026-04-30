@@ -1,0 +1,560 @@
+import Appointment from "./appointment.model.js";
+import Doctor from "../doctor/doctor.model.js";
+import Schedule from "../schedule/schedule.model.js";
+import Service from "../service/service.model.js";
+import User from "../user/user.model.js";
+import apiResponse from "../../utils/apiResponse.js";
+import { createNotification } from "../notification/notification.service.js";
+import { sendEmail } from "../../utils/sendEmail.js";
+import { appointmentBookedTemplate, appointmentConfirmedTemplate } from "../../utils/emailTemplates.js";
+
+// Helper: lấy Monday của tuần chứa date (format YYYY-MM-DD)
+const getMonday = (date) => {
+    const d = new Date(date.getTime());
+    const day = d.getDay();
+    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+    const mon = new Date(d.setDate(diff));
+    const y = mon.getFullYear();
+    const m = String(mon.getMonth() + 1).padStart(2, "0");
+    const dd = String(mon.getDate()).padStart(2, "0");
+    return `${y}-${m}-${dd}`;
+};
+
+// ──────────────────────────────────────────────────────────────────
+// Utility: calculate endTime given startTime (HH:MM) + duration (min)
+// ──────────────────────────────────────────────────────────────────
+const calculateEndTime = (startTime, durationMinutes) => {
+    const [h, m] = startTime.split(":").map(Number);
+    const totalMin = h * 60 + m + durationMinutes;
+    const endH = Math.floor(totalMin / 60);
+    const endM = totalMin % 60;
+    return `${String(endH).padStart(2, "0")}:${String(endM).padStart(2, "0")}`;
+};
+
+// ──────────────────────────────────────────────────────────────────
+// Utility: check if a new slot conflicts with existing appointments
+// ──────────────────────────────────────────────────────────────────
+const checkSlotConflict = async (doctorId, date, startTime, endTime, excludeId = null) => {
+    const dayStart = new Date(date);
+    dayStart.setHours(0, 0, 0, 0);
+    const dayEnd = new Date(date);
+    dayEnd.setHours(23, 59, 59, 999);
+
+    const filter = {
+        doctorId,
+        $or: [
+            { appointmentDate: { $gte: dayStart, $lte: dayEnd } },
+            { date: { $gte: dayStart, $lte: dayEnd } },
+        ],
+        status: { $nin: ["cancelled"] },
+    };
+    if (excludeId) filter._id = { $ne: excludeId };
+
+    const existing = await Appointment.find(filter).select("startTime endTime timeSlot");
+
+    const [newStartH, newStartM] = startTime.split(":").map(Number);
+    const [newEndH, newEndM] = endTime.split(":").map(Number);
+    const newStart = newStartH * 60 + newStartM;
+    const newEnd = newEndH * 60 + newEndM;
+
+    for (const appt of existing) {
+        const apptStart = appt.startTime || appt.timeSlot;
+        const apptEnd = appt.endTime;
+        if (!apptStart) continue;
+
+        const [aH, aM] = apptStart.split(":").map(Number);
+        const aStart = aH * 60 + aM;
+        let aEnd = aStart + 30; // default 30min
+        if (apptEnd) {
+            const [eH, eM] = apptEnd.split(":").map(Number);
+            aEnd = eH * 60 + eM;
+        }
+
+        if (newStart < aEnd && newEnd > aStart) return true; // conflict
+    }
+    return false;
+};
+
+// ──────────────────────────────────────────────────────────────────
+// Utility: validate giờ đặt có nằm trong ca làm việc của bác sĩ không
+// Query Schedule collection (ưu tiên tuần cụ thể → fallback recurring)
+// ──────────────────────────────────────────────────────────────────
+const validateDoctorSchedule = async (doctor, dateStr, timeStr, durationMin) => {
+    const targetDate = new Date(dateStr);
+    const dayOfWeek = targetDate.getDay(); // 0=Sun, 1=Mon ...
+    const weekStart = getMonday(targetDate);
+    const dayNames = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
+
+    // userId là trường doctorId trong Schedule collection
+    const userId = doctor.userId?._id || doctor.userId;
+    if (!userId) {
+        return { valid: false, message: "Bác sĩ chưa được thiết lập tài khoản" };
+    }
+
+    // Ưu tiên: tuần cụ thể trước, fallback recurring (weekStart: null)
+    let scheduleEntry = await Schedule.findOne({
+        doctorId: userId,
+        dayOfWeek,
+        weekStart, // specific week
+    });
+
+    if (!scheduleEntry) {
+        scheduleEntry = await Schedule.findOne({
+            doctorId: userId,
+            dayOfWeek,
+            weekStart: null, // recurring default
+        });
+    }
+
+    if (!scheduleEntry || !scheduleEntry.startTime || !scheduleEntry.endTime) {
+        return {
+            valid: false,
+            message: `Bác sĩ không có ca làm việc vào ${dayNames[dayOfWeek]}`,
+        };
+    }
+
+    const toMin = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+    const reqStart = toMin(timeStr);
+    const reqEnd = reqStart + durationMin;
+    const workStart = toMin(scheduleEntry.startTime);
+    const workEnd = toMin(scheduleEntry.endTime);
+
+    if (reqStart < workStart || reqEnd > workEnd) {
+        return {
+            valid: false,
+            message: `Giờ đặt nằm ngoài ca làm việc của bác sĩ (${scheduleEntry.startTime} – ${scheduleEntry.endTime})`,
+        };
+    }
+
+    return { valid: true };
+};
+
+// ──────────────────────────────────────────────────────────────────
+// POST /appointments — Create appointment
+// ──────────────────────────────────────────────────────────────────
+export const createAppointment = async (req, res, next) => {
+    try {
+        const { serviceId, doctorId, appointmentDate, startTime, date, timeSlot, note, notes } = req.body;
+
+        // Support both old and new field names
+        const effectiveDate = appointmentDate || date;
+        const effectiveTime = startTime || timeSlot;
+
+        if (!serviceId || !doctorId || !effectiveDate || !effectiveTime) {
+            return res.status(400).json({ success: false, message: "Vui lòng cung cấp đầy đủ thông tin" });
+        }
+
+        // Get service duration for endTime
+        const service = await Service.findById(serviceId);
+        const duration = service?.duration || 30;
+        const endTime = calculateEndTime(effectiveTime, duration);
+
+        // ── VALIDATE: bác sĩ có làm việc ngày/giờ này không? ──
+        const doctor = await Doctor.findById(doctorId);
+        if (!doctor) {
+            return res.status(404).json({ success: false, message: "Không tìm thấy bác sĩ" });
+        }
+        const scheduleCheck = await validateDoctorSchedule(doctor, effectiveDate, effectiveTime, duration);
+        if (!scheduleCheck.valid) {
+            return res.status(400).json({ success: false, message: scheduleCheck.message });
+        }
+
+        // Check conflict với appointment đã tồn tại
+        const hasConflict = await checkSlotConflict(doctorId, effectiveDate, effectiveTime, endTime);
+        if (hasConflict) {
+            return res.status(409).json({ success: false, message: "Khung giờ này đã có lịch hẹn khác" });
+        }
+
+        const appointmentData = {
+            patientId: req.user.id,
+            doctorId,
+            serviceId,
+            appointmentDate: new Date(effectiveDate),
+            startTime: effectiveTime,
+            endTime,
+            notes: note || notes || "",
+            status: "pending",
+        };
+
+        const appointment = await Appointment.create(appointmentData);
+
+        // Send notification to patient
+        await createNotification(
+            req.user.id,
+            "appointment",
+            "Đặt lịch thành công",
+            `Lịch hẹn của bạn vào ${effectiveTime} ngày ${new Date(effectiveDate).toLocaleDateString("vi-VN")} đã được đặt. Chờ xác nhận từ phòng khám.`
+        );
+
+        // Send confirmation email to patient
+        try {
+            const patientUser = await User.findById(req.user.id).select("email fullName");
+            if (patientUser?.email) {
+                const doctorUser = doctor.userId
+                    ? await User.findById(doctor.userId).select("fullName")
+                    : null;
+                const bookingUrl = `${process.env.CLIENT_URL || "http://localhost:5173"}/patient/appointments`;
+                const { subject, html } = appointmentBookedTemplate({
+                    patientName: patientUser.fullName || "Bệnh nhân",
+                    serviceName: service?.name || "Dịch vụ nha khoa",
+                    doctorName: doctorUser?.fullName || "Bác sĩ",
+                    dateStr: new Date(effectiveDate).toLocaleDateString("vi-VN", { weekday: "long", year: "numeric", month: "long", day: "numeric" }),
+                    timeStr: effectiveTime,
+                    bookingUrl,
+                });
+                await sendEmail(patientUser.email, subject, html);
+            }
+        } catch (emailErr) {
+            console.error("Email gửi không thành công (đặt lịch):", emailErr.message);
+        }
+
+        return apiResponse(res, 201, "Đặt lịch thành công", appointment);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// ──────────────────────────────────────────────────────────────────
+// GET /appointments — Get appointments (patient sees own, doctor sees theirs)
+// ──────────────────────────────────────────────────────────────────
+export const getMyAppointments = async (req, res, next) => {
+    try {
+        const { status } = req.query;
+        let filter = {};
+
+        if (req.user.role === "patient") {
+            filter.patientId = req.user.id;
+        } else if (req.user.role === "doctor") {
+            // Find the doctor profile by userId (Doctor already imported at top)
+            const doctorProfile = await Doctor.findOne({ userId: req.user.id });
+            if (doctorProfile) {
+                filter.doctorId = doctorProfile._id;
+            } else {
+                filter.doctorId = req.user.id; // fallback
+            }
+        }
+
+        if (status && status !== "all") filter.status = status;
+
+        const appointments = await Appointment.find(filter)
+            .populate("patientId", "fullName phone email avatar")
+            .populate({ path: "doctorId", populate: { path: "userId", select: "fullName email phone avatar" } })
+            .populate("serviceId", "name price duration")
+            .sort({ appointmentDate: -1, date: -1 });
+
+        return apiResponse(res, 200, "Lấy danh sách lịch hẹn thành công", appointments);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// ──────────────────────────────────────────────────────────────────
+// GET /appointments/:id — Get single appointment
+// ──────────────────────────────────────────────────────────────────
+export const getAppointmentById = async (req, res, next) => {
+    try {
+        const appointment = await Appointment.findById(req.params.id)
+            .populate("patientId", "fullName phone email")
+            .populate({ path: "doctorId", populate: { path: "userId", select: "fullName email phone" } })
+            .populate("serviceId", "name description price duration");
+        if (!appointment) return res.status(404).json({ success: false, message: "Không tìm thấy lịch hẹn" });
+        return apiResponse(res, 200, "Lấy thông tin lịch hẹn thành công", appointment);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// ──────────────────────────────────────────────────────────────────
+// PUT /appointments/:id/reschedule — Reschedule appointment
+// ──────────────────────────────────────────────────────────────────
+export const rescheduleAppointment = async (req, res, next) => {
+    try {
+        const { newDate, newTime } = req.body;
+        if (!newDate || !newTime) {
+            return res.status(400).json({ success: false, message: "Vui lòng cung cấp ngày và giờ mới" });
+        }
+
+        const appointment = await Appointment.findById(req.params.id);
+        if (!appointment) return res.status(404).json({ success: false, message: "Không tìm thấy lịch hẹn" });
+
+        // Ownership check (patient can only reschedule their own)
+        if (req.user.role === "patient" && appointment.patientId.toString() !== req.user.id) {
+            return res.status(403).json({ success: false, message: "Không có quyền thực hiện hành động này" });
+        }
+
+        // Status check
+        if (["completed", "cancelled"].includes(appointment.status)) {
+            return res.status(400).json({
+                success: false,
+                message: `Không thể đổi lịch vì trạng thái hiện tại là "${appointment.status}"`,
+            });
+        }
+
+        // Date must be in the future
+        const newDateObj = new Date(newDate);
+        if (newDateObj < new Date()) {
+            return res.status(400).json({ success: false, message: "Ngày mới phải là ngày trong tương lai" });
+        }
+
+        // Get service duration
+        const service = await Service.findById(appointment.serviceId);
+        const duration = service?.duration || 30;
+        const newEndTime = calculateEndTime(newTime, duration);
+
+        // ── VALIDATE: bác sĩ có làm việc vào ngày/giờ mới không? ──
+        const doctor = await Doctor.findById(appointment.doctorId);
+        if (doctor) {
+            const scheduleCheck = await validateDoctorSchedule(doctor, newDate, newTime, duration);
+            if (!scheduleCheck.valid) {
+                return res.status(400).json({ success: false, message: scheduleCheck.message });
+            }
+        }
+
+        // Check for slot conflicts
+        const hasConflict = await checkSlotConflict(
+            appointment.doctorId,
+            newDate,
+            newTime,
+            newEndTime,
+            appointment._id
+        );
+        if (hasConflict) {
+            return res.status(409).json({ success: false, message: "Khung giờ mới đã có lịch hẹn khác" });
+        }
+
+        appointment.appointmentDate = newDateObj;
+        appointment.startTime = newTime;
+        appointment.endTime = newEndTime;
+        appointment.status = "rescheduled";
+        await appointment.save();
+
+        // Notify patient: xác nhận đổi lịch
+        await createNotification(
+            appointment.patientId,
+            "appointment",
+            "Đổi lịch thành công",
+            `Lịch hẹn của bạn đã được dời sang ${newTime} ngày ${newDateObj.toLocaleDateString("vi-VN")}. Chờ phòng khám xác nhận lại.`
+        );
+
+        // Notify doctor: cần xác nhận lại lịch đổi
+        const doctorProfile = await Doctor.findById(appointment.doctorId);
+        if (doctorProfile?.userId) {
+            await createNotification(
+                doctorProfile.userId,
+                "appointment",
+                "Bệnh nhân đổi lịch — cần xác nhận lại",
+                `Một lịch hẹn đã được bệnh nhân dời sang ${newTime} ngày ${newDateObj.toLocaleDateString("vi-VN")}. Vui lòng xác nhận lại.`
+            );
+        }
+
+        return apiResponse(res, 200, "Đổi lịch thành công", appointment);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// ──────────────────────────────────────────────────────────────────
+// PATCH /appointments/:id/cancel — Cancel appointment (legacy route)
+// DELETE /appointments/:id — Cancel appointment (new route)
+// ──────────────────────────────────────────────────────────────────
+export const cancelAppointment = async (req, res, next) => {
+    try {
+        const appointment = await Appointment.findById(req.params.id);
+        if (!appointment) return res.status(404).json({ success: false, message: "Không tìm thấy lịch hẹn" });
+
+        // Ownership check
+        if (req.user.role === "patient" && appointment.patientId.toString() !== req.user.id) {
+            return res.status(403).json({ success: false, message: "Không có quyền thực hiện hành động này" });
+        }
+
+        // Status check
+        if (["completed", "cancelled"].includes(appointment.status)) {
+            return res.status(400).json({
+                success: false,
+                message: `Không thể hủy vì lịch hẹn đã ở trạng thái "${appointment.status}"`,
+            });
+        }
+
+        // Time check: patient không thể cancel trong vòng 2 giờ (admin/doctor không bị hạn chế)
+        if (req.user.role === "patient") {
+            const apptTime = appointment.startTime || appointment.timeSlot;
+            const apptDate = appointment.appointmentDate || appointment.date;
+            if (apptDate && apptTime) {
+                const [h, m] = apptTime.split(":").map(Number);
+                const apptDateTime = new Date(apptDate);
+                apptDateTime.setHours(h, m, 0, 0);
+                const twoHoursFromNow = new Date(Date.now() + 2 * 60 * 60 * 1000);
+                if (apptDateTime < twoHoursFromNow) {
+                    return res.status(400).json({
+                        success: false,
+                        message: "Không thể hủy lịch trong vòng 2 giờ trước khi khám",
+                    });
+                }
+            }
+        }
+
+        const reason = req.body?.reason || "";
+        appointment.status = "cancelled";
+        appointment.cancelReason = reason;
+        appointment.cancelledBy = req.user.role;
+        appointment.cancelledAt = new Date();
+        await appointment.save();
+
+        // Send notification to patient
+        await createNotification(
+            appointment.patientId,
+            "appointment",
+            "Lịch hẹn đã bị hủy",
+            `Lịch hẹn của bạn đã bị hủy. ${reason ? "Lý do: " + reason : ""}`
+        );
+
+        return apiResponse(res, 200, "Hủy lịch thành công", appointment);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// ──────────────────────────────────────────────────────────────────
+// PATCH /appointments/:id/complete — Mark as completed (doctor/admin)
+// Chỉ hoàn thành được khi đang in_progress hoặc confirmed
+// ──────────────────────────────────────────────────────────────────
+export const completeAppointment = async (req, res, next) => {
+    try {
+        const appointment = await Appointment.findById(req.params.id);
+        if (!appointment) return res.status(404).json({ success: false, message: "Không tìm thấy lịch hẹn" });
+
+        if (!["confirmed", "in_progress"].includes(appointment.status)) {
+            return res.status(400).json({
+                success: false,
+                message: "Chỉ có thể hoàn thành lịch hẹn đã xác nhận hoặc đang khám",
+            });
+        }
+
+        appointment.status = "completed";
+        if (req.body.diagnosis) appointment.diagnosis = req.body.diagnosis;
+        await appointment.save();
+
+        return apiResponse(res, 200, "Cập nhật hoàn thành thành công", appointment);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// ──────────────────────────────────────────────────────────────────
+// PATCH /appointments/:id/confirm — Confirm appointment (doctor/admin)
+// Áp dụng cho cả pending và rescheduled (cần xác nhận lại sau đổi lịch)
+// ──────────────────────────────────────────────────────────────────
+export const confirmAppointment = async (req, res, next) => {
+    try {
+        const appointment = await Appointment.findById(req.params.id);
+        if (!appointment) return res.status(404).json({ success: false, message: "Không tìm thấy lịch hẹn" });
+
+        const allowedStatuses = ["pending", "rescheduled"];
+        if (!allowedStatuses.includes(appointment.status)) {
+            return res.status(400).json({
+                success: false,
+                message: `Chỉ có thể xác nhận lịch hẹn ở trạng thái "Chờ xác nhận" hoặc "Đã đổi lịch"`,
+            });
+        }
+
+        appointment.status = "confirmed";
+        await appointment.save();
+
+        // Notify patient (in-app)
+        await createNotification(
+            appointment.patientId,
+            "appointment",
+            "Lịch hẹn đã được xác nhận",
+            `Lịch hẹn của bạn vào ${appointment.startTime || appointment.timeSlot} đã được xác nhận. Vui lòng đến đúng giờ.`
+        );
+
+        // Send confirmation email to patient
+        try {
+            const populated = await Appointment.findById(appointment._id)
+                .populate("patientId", "email fullName")
+                .populate({ path: "doctorId", populate: { path: "userId", select: "fullName" } })
+                .populate("serviceId", "name");
+
+            const patientUser = populated?.patientId;
+            if (patientUser?.email) {
+                const doctorName = populated?.doctorId?.userId?.fullName || "Bác sĩ";
+                const serviceName = populated?.serviceId?.name || "Dịch vụ nha khoa";
+                const apptDate = populated?.appointmentDate || populated?.date;
+                const bookingUrl = `${process.env.CLIENT_URL || "http://localhost:5173"}/patient/appointments`;
+                const { subject, html } = appointmentConfirmedTemplate({
+                    patientName: patientUser.fullName || "Bệnh nhân",
+                    serviceName,
+                    doctorName,
+                    dateStr: apptDate ? new Date(apptDate).toLocaleDateString("vi-VN", { weekday: "long", year: "numeric", month: "long", day: "numeric" }) : "",
+                    timeStr: appointment.startTime || appointment.timeSlot || "",
+                    bookingUrl,
+                });
+                await sendEmail(patientUser.email, subject, html);
+            }
+        } catch (emailErr) {
+            console.error("Email gửi không thành công (xác nhận lịch):", emailErr.message);
+        }
+
+        return apiResponse(res, 200, "Xác nhận lịch hẹn thành công", appointment);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// ──────────────────────────────────────────────────────────────────
+// PATCH /appointments/:id/checkin — Check-in bệnh nhân (doctor/admin)
+// Bệnh nhân đến quầy lễ tân → staff/bác sĩ ấn check-in
+// confirmed → in_progress
+// ──────────────────────────────────────────────────────────────────
+export const checkInAppointment = async (req, res, next) => {
+    try {
+        const appointment = await Appointment.findById(req.params.id);
+        if (!appointment) return res.status(404).json({ success: false, message: "Không tìm thấy lịch hẹn" });
+
+        if (appointment.status !== "confirmed") {
+            return res.status(400).json({
+                success: false,
+                message: "Chỉ có thể check-in lịch hẹn đã được xác nhận",
+            });
+        }
+
+        appointment.status = "in_progress";
+        appointment.checkedInAt = new Date();
+        await appointment.save();
+
+        // Notify patient
+        await createNotification(
+            appointment.patientId,
+            "appointment",
+            "Đã check-in thành công",
+            `Bạn đã được ghi nhận có mặt. Vui lòng chờ bác sĩ gọi tên.`
+        );
+
+        return apiResponse(res, 200, "Check-in thành công", appointment);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// ──────────────────────────────────────────────────────────────────
+// GET /appointments/all — Admin: get all appointments
+// ──────────────────────────────────────────────────────────────────
+export const getAllAppointments = async (req, res, next) => {
+    try {
+        const { status, doctorId, patientId } = req.query;
+        const filter = {};
+        if (status && status !== "all") filter.status = status;
+        if (doctorId) filter.doctorId = doctorId;
+        if (patientId) filter.patientId = patientId;
+
+        const appointments = await Appointment.find(filter)
+            .populate("patientId", "fullName phone email")
+            .populate({ path: "doctorId", populate: { path: "userId", select: "fullName specialization" } })
+            .populate("serviceId", "name price")
+            .sort({ appointmentDate: -1, date: -1 });
+
+        return apiResponse(res, 200, "Lấy danh sách lịch hẹn thành công", appointments);
+    } catch (error) {
+        next(error);
+    }
+};
