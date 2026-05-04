@@ -5,6 +5,7 @@ import User from "../user/user.model.js";
 import Patient from "../patient/patient.model.js";
 import { generateAccessToken, generateRefreshToken } from "../../utils/generateToken.js";
 import { sendEmail } from "../../utils/sendEmail.js";
+import { welcomeRegisterTemplate, resetPasswordTemplate } from "../../utils/emailTemplates.js";
 
 const buildAuthPayload = async (user) => {
     const accessToken = generateAccessToken(user._id, user.role);
@@ -41,6 +42,15 @@ export const register = async (userData) => {
     const user = await User.create({ fullName, email, password, phone, role: "patient" });
 
     await Patient.create({ userId: user._id });
+
+    // Gửi email chào mừng (không block đăng ký nếu gửi thất bại)
+    try {
+        const loginUrl = `${process.env.CLIENT_URL || "http://localhost:5173"}/login`;
+        const { subject, html } = welcomeRegisterTemplate({ fullName, loginUrl });
+        await sendEmail(email, subject, html);
+    } catch (emailErr) {
+        console.warn("[Auth] Không gửi được email chào mừng:", emailErr.message);
+    }
 
     return buildAuthPayload(user);
 };
@@ -168,20 +178,18 @@ export const forgotPassword = async (email) => {
     await user.save({ validateBeforeSave: false });
 
     const resetUrl = `${process.env.CLIENT_URL || "http://localhost:5173"}/reset-password?token=${rawToken}`;
-    const html = `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2 style="color: #2563eb;">🦷 DentaCare — Đặt lại mật khẩu</h2>
-            <p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn.</p>
-            <p>Click vào link bên dưới để đặt lại mật khẩu (có hiệu lực trong 15 phút):</p>
-            <a href="${resetUrl}"
-               style="display: inline-block; padding: 12px 24px; background: #2563eb; color: white; text-decoration: none; border-radius: 6px; margin: 16px 0;">
-                Đặt lại mật khẩu
-            </a>
-            <p style="color: #6b7280; font-size: 14px;">Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>
-        </div>
-    `;
+    const { subject, html } = resetPasswordTemplate({ resetUrl });
 
-    const sent = await sendEmail(user.email, "Đặt lại mật khẩu DentaCare", html);
+    const sent = await sendEmail(user.email, subject, html).catch(async (emailErr) => {
+        // Nếu gửi email thất bại → xóa token, ném lỗi rõ ràng
+        user.resetPasswordToken = undefined;
+        user.resetPasswordExpires = undefined;
+        await user.save({ validateBeforeSave: false });
+        const err = new Error(`Không thể gửi email đặt lại mật khẩu: ${emailErr.message}`);
+        err.statusCode = 500;
+        throw err;
+    });
+
     if (!sent) {
         user.resetPasswordToken = undefined;
         user.resetPasswordExpires = undefined;

@@ -197,7 +197,36 @@ export const appointmentBookedTemplate = ({ patientName, serviceName, doctorName
     `),
 });
 
-// 5. Nhắc lịch hẹn trước 1 tiếng
+// ══════════════════════════════════════════════════════════════════
+// 5. Chào mừng đăng ký tài khoản thành công
+// ══════════════════════════════════════════════════════════════════
+export const welcomeRegisterTemplate = ({ fullName, loginUrl }) => ({
+  subject: `🎉 Chào mừng bạn đến với DentaCare!`,
+  html: wrap(BRAND, "🦷", "Đăng ký tài khoản thành công!", `
+        ${hi(fullName)}
+        <p style="margin:0 0 20px;font-size:15px;color:#475569;line-height:1.7;">
+            Chúc mừng! Tài khoản DentaCare của bạn đã được tạo thành công.
+            Bạn có thể bắt đầu đặt lịch hẹn, theo dõi lịch sử khám và nhận
+            tư vấn nha khoa trực tuyến ngay bây giờ.
+        </p>
+
+        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;border-spacing:0 6px;">
+            ${infoBox(BRAND, "Họ và tên", fullName)}
+        </table>
+
+        <div style="margin:24px 0;padding:14px 18px;background:#f0f9ff;border-radius:8px;
+                    border:1px solid #7dd3fc;font-size:14px;color:#0c4a6e;">
+            💡 <strong>Mẹo:</strong> Đặt lịch hẹn sớm để được chọn bác sĩ và khung giờ phù hợp.
+            Phòng khám phục vụ từ <strong>08:00 – 17:00</strong>, Thứ 2 đến Thứ 7.
+        </div>
+
+        ${btn(BRAND, loginUrl, "Đăng nhập ngay →")}
+    `),
+});
+
+// ══════════════════════════════════════════════════════════════════
+// 6. Nhắc lịch hẹn trước 1 tiếng
+// ══════════════════════════════════════════════════════════════════
 export const appointmentHourReminderTemplate = ({ patientName, serviceName, doctorName, dateStr, timeStr, bookingUrl }) => ({
   subject: `⏰ Nhắc lịch hẹn — Còn 1 tiếng nữa — DentaCare`,
   html: wrap("#f59e0b", "⏰", "Lịch hẹn sắp đến!", `
@@ -222,3 +251,31 @@ export const appointmentHourReminderTemplate = ({ patientName, serviceName, doct
         ${btn("#f59e0b", bookingUrl, "Xem chi tiết lịch hẹn →")}
     `),
 });
+
+// ══════════════════════════════════════════════════════════════════
+// 7. Đặt lại mật khẩu — gửi khi user yêu cầu quên mật khẩu
+// ══════════════════════════════════════════════════════════════════
+export const resetPasswordTemplate = ({ resetUrl }) => ({
+  subject: `🔐 Đặt lại mật khẩu DentaCare`,
+  html: wrap("#2563eb", "🔐", "Đặt lại mật khẩu", `
+        <p style="margin:0 0 20px;font-size:15px;color:#475569;line-height:1.7;">
+            Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản DentaCare của bạn.
+            Nhấn nút bên dưới để tiến hành đặt lại mật khẩu (có hiệu lực trong
+            <strong>15 phút</strong>).
+        </p>
+
+        ${btn("#2563eb", resetUrl, "Đặt lại mật khẩu ngay →")}
+
+        <div style="margin:24px 0;padding:14px 18px;background:#fef9c3;border-radius:8px;
+                    border:1px solid #fde047;font-size:13px;color:#713f12;">
+            ⚠️ <strong>Lưu ý bảo mật:</strong> Nếu bạn không yêu cầu đặt lại mật khẩu,
+            hãy bỏ qua email này. Tài khoản của bạn vẫn an toàn.
+        </div>
+
+        <div style="margin:20px 0;padding:14px 18px;background:#f8fafc;border-radius:8px;
+                    border:1px solid #e2e8f0;font-size:12px;color:#64748b;word-break:break-all;">
+            <p style="margin:0 0 6px;font-weight:600;">Hoặc copy link này vào trình duyệt:</p>
+            <p style="margin:0;color:#2563eb;">${resetUrl}</p>
+        </div>
+    `),
+});

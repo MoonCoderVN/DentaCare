@@ -58,9 +58,10 @@ function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
       </Route>
+      {/* Accessible to everyone (logged-in or not) */}
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/services" element={<ServicesPage />} />
       <Route path="/doctors/:id" element={<DoctorDetailPage />} />
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
