@@ -3,7 +3,7 @@ import { Camera, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import axiosInstance from "@/services/axiosInstance";
 import { useAuth } from "@/context/AuthContext";
-import { getAvatarUrl } from "@/utils/getAvatarUrl";
+import UserAvatar from "@/components/common/UserAvatar";
 
 /**
  * AvatarUpload — component tái sử dụng để upload/thay đổi avatar
@@ -26,8 +26,8 @@ export default function AvatarUpload({ size = "md", onSuccess }) {
   };
   const avatarSize = sizeClasses[size] || sizeClasses.md;
 
-  // ── Avatar URL hiện tại (ưu tiên preview local, rồi user.avatar, rồi dicebear) ──
-  const currentAvatar = preview || getAvatarUrl(user?.avatar, user?.email);
+  // ── Avatar URL hiện tại (ưu tiên preview local, rồi user.avatar, rồi fallback chữ cái) ──
+  const currentAvatar = preview;
 
   // ── Xử lý khi chọn file ──────────────────────────────────────────
   const handleFileChange = async (e) => {
@@ -91,11 +91,22 @@ export default function AvatarUpload({ size = "md", onSuccess }) {
   return (
     <div className="relative inline-block group">
       {/* Avatar image */}
-      <img
-        src={currentAvatar}
-        alt={user?.fullName || "Avatar"}
-        className={`${avatarSize} rounded-full object-cover bg-muted ring-2 ring-border transition-all duration-200 group-hover:ring-primary`}
-      />
+      {currentAvatar ? (
+        <img
+          src={currentAvatar}
+          alt={user?.fullName || "Avatar"}
+          className={`${avatarSize} rounded-full object-cover bg-muted ring-2 ring-border transition-all duration-200 group-hover:ring-primary`}
+        />
+      ) : (
+        <UserAvatar
+          avatar={user?.avatar}
+          name={user?.fullName}
+          email={user?.email}
+          cacheKey={user?.updatedAt}
+          size={size === "lg" ? "2xl" : size === "sm" ? "lg" : "xl"}
+          className="bg-muted transition-all duration-200 group-hover:ring-primary"
+        />
+      )}
 
       {/* Upload overlay — hiện khi hover */}
       <button

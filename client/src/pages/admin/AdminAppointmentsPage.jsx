@@ -37,12 +37,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Search, Filter, CheckCircle, XCircle, Eye, Calendar, Loader2, LogIn, ClipboardCheck, Edit2 } from "lucide-react";
+import { Search, Filter, CheckCircle, XCircle, Eye, Calendar, Loader2, LogIn, ClipboardCheck, Edit2, Clock, AlertCircle } from "lucide-react";
+import { AdminPageHeader, AdminStatCard, AdminToolbar, AdminSearchBox, AdminEmptyState, AdminLoadingState } from "@/components/admin/AdminUI";
 import axiosInstance from "@/services/axiosInstance";
 import { toast } from "sonner";
 import { usePageFocus } from "@/hooks/usePageFocus";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
+import { isAppointmentOverdue } from "@/utils/appointmentStatus";
 
 export default function AdminAppointmentsPage() {
+  const refreshKey = useRealtimeRefresh(["appointment:changed"]);
   const [appointments, setAppointments] = useState([]);
   const [allAppointments, setAllAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -60,10 +64,6 @@ export default function AdminAppointmentsPage() {
   const [newTime, setNewTime] = useState("");
   const [availableSlots, setAvailableSlots] = useState([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
-
-  useEffect(() => {
-    fetchAppointments();
-  }, []);
 
   const fetchAppointments = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -83,7 +83,7 @@ export default function AdminAppointmentsPage() {
     fetchAppointments();
     const interval = setInterval(() => fetchAppointments(true), 60_000);
     return () => clearInterval(interval);
-  }, [fetchAppointments]);
+  }, [fetchAppointments, refreshKey]);
 
   usePageFocus(useCallback(() => fetchAppointments(true), [fetchAppointments]));
 
@@ -219,7 +219,15 @@ export default function AdminAppointmentsPage() {
     return labels[status] || status;
   };
 
-  const getStatusBadge = (status) => {
+  const getStatusBadge = (status, appointment) => {
+    if (appointment && isAppointmentOverdue(appointment)) {
+      return (
+        <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-200">
+          Quá hạn
+        </Badge>
+      );
+    }
+
     const config = {
       pending: "bg-yellow-50 text-yellow-700 border-yellow-200",
       confirmed: "bg-blue-50 text-blue-700 border-blue-200",
@@ -243,14 +251,27 @@ export default function AdminAppointmentsPage() {
     );
   }
 
+  const appointmentStats = {
+    pending: allAppointments.filter((apt) => apt.status === "pending" || apt.status === "rescheduled").length,
+    confirmed: allAppointments.filter((apt) => apt.status === "confirmed").length,
+    overdue: allAppointments.filter(isAppointmentOverdue).length,
+  };
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-foreground">Quản lý lịch hẹn</h1>
-        <p className="text-muted-foreground">Xem và quản lý tất cả lịch hẹn trong hệ thống</p>
+      <AdminPageHeader
+        eyebrow="Điều phối khám bệnh"
+        title="Lịch hẹn"
+        description="Theo dõi, xác nhận, dời lịch và xử lý toàn bộ lịch hẹn trong hệ thống."
+      />
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <AdminStatCard title="Chờ xử lý" value={appointmentStats.pending} icon={Clock} color="text-amber-600" tone="bg-amber-50" />
+        <AdminStatCard title="Đã xác nhận" value={appointmentStats.confirmed} icon={CheckCircle} color="text-blue-600" tone="bg-blue-50" />
+        <AdminStatCard title="Quá hạn" value={appointmentStats.overdue} icon={AlertCircle} color="text-orange-600" tone="bg-orange-50" />
       </div>
 
-      <Card>
+      <Card className="soft-card">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Calendar className="h-5 w-5" />
@@ -262,16 +283,12 @@ export default function AdminAppointmentsPage() {
         </CardHeader>
         <CardContent>
           {/* Filters */}
-          <div className="mb-6 flex flex-col gap-4 sm:flex-row">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Tìm kiếm theo tên, SĐT, dịch vụ..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-10"
-              />
-            </div>
+          <AdminToolbar className="mb-7">
+            <AdminSearchBox
+              placeholder="Tìm kiếm theo tên, SĐT, dịch vụ..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="w-full sm:w-[180px]">
                 <Filter className="mr-2 h-4 w-4" />
@@ -287,10 +304,10 @@ export default function AdminAppointmentsPage() {
                 <SelectItem value="cancelled">Đã hủy</SelectItem>
               </SelectContent>
             </Select>
-          </div>
+          </AdminToolbar>
 
           {/* Table */}
-          <div className="rounded-md border">
+          <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -317,6 +334,7 @@ export default function AdminAppointmentsPage() {
                     const doctorName = apt.doctorId?.userId?.fullName || "—";
                     const serviceName = apt.serviceId?.name || "—";
                     const apptDate = apt.appointmentDate || apt.date;
+                    const overdue = isAppointmentOverdue(apt);
                     const apptTime = apt.startTime || apt.timeSlot || "—";
 
                     return (
@@ -346,7 +364,7 @@ export default function AdminAppointmentsPage() {
                             <p className="text-sm text-muted-foreground">{apptTime}</p>
                           </div>
                         </TableCell>
-                        <TableCell>{getStatusBadge(apt.status)}</TableCell>
+                        <TableCell>{getStatusBadge(apt.status, apt)}</TableCell>
                         <TableCell>
                           <div className="flex justify-end gap-2">
                             {/* View detail (already triggered by row click, but keep button for accessibility) */}
@@ -363,7 +381,7 @@ export default function AdminAppointmentsPage() {
                             </Button>
 
                             {/* Reschedule (pending or confirmed) */}
-                            {["pending", "confirmed"].includes(apt.status) && (
+                            {["pending", "confirmed"].includes(apt.status) && !overdue && (
                               <Button
                                 variant="ghost"
                                 size="icon"
@@ -384,7 +402,7 @@ export default function AdminAppointmentsPage() {
                             )}
 
                             {/* Confirm (pending or rescheduled) */}
-                            {["pending", "rescheduled"].includes(apt.status) && (
+                            {["pending", "rescheduled"].includes(apt.status) && !overdue && (
                               <Button
                                 variant="ghost"
                                 size="icon"
@@ -405,7 +423,7 @@ export default function AdminAppointmentsPage() {
                             )}
 
                             {/* Cancel (pending, rescheduled or confirmed) */}
-                            {["pending", "rescheduled", "confirmed"].includes(apt.status) && (
+                            {["pending", "rescheduled", "confirmed"].includes(apt.status) && !overdue && (
                               <Button
                                 variant="ghost"
                                 size="icon"
@@ -422,7 +440,7 @@ export default function AdminAppointmentsPage() {
                             )}
 
                             {/* Check-in: bệnh nhân đến quầy — confirmed → in_progress */}
-                            {apt.status === "confirmed" && (
+                            {apt.status === "confirmed" && !overdue && (
                               <Button
                                 variant="ghost"
                                 size="icon"
@@ -526,7 +544,7 @@ export default function AdminAppointmentsPage() {
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Trạng thái</p>
-                  {getStatusBadge(selectedAppointment.status)}
+                  {getStatusBadge(selectedAppointment.status, selectedAppointment)}
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Ngày đặt</p>

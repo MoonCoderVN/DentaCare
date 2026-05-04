@@ -4,6 +4,18 @@ import Schedule from "../schedule/schedule.model.js";
 import Appointment from "../appointment/appointment.model.js";
 import Service from "../service/service.model.js";
 import apiResponse from "../../utils/apiResponse.js";
+import { emitPublic, emitToRole, emitToUser } from "../../realtime/socket.js";
+
+const emitDoctorChanged = (action, doctor) => {
+    const doctorId = doctor?._id?.toString();
+    const userId = doctor?.userId?._id || doctor?.userId;
+    const payload = { action, doctorId, userId: userId?.toString() };
+    emitToRole("admin", "doctor:changed", payload);
+    emitToRole("patient", "doctor:changed", payload);
+    emitPublic("doctor:changed", payload);
+    emitPublic("public:landing-changed", { source: "doctor", action });
+    if (userId) emitToUser(userId, "profile:changed", { source: "doctor", action });
+};
 
 const getMonday = (date) => {
     const d = new Date(date.getTime()); // Clone to avoid mutating original date
@@ -15,6 +27,33 @@ const getMonday = (date) => {
     const m = String(mon.getMonth() + 1).padStart(2, '0');
     const dd = String(mon.getDate()).padStart(2, '0');
     return `${y}-${m}-${dd}`;
+};
+
+const getServicesPopulate = (isAdmin = false) => ({
+    path: "services",
+    select: "name description price duration image category isActive isDeleted",
+    match: isAdmin
+        ? { isDeleted: { $ne: true } }
+        : { isActive: true, isDeleted: { $ne: true } },
+});
+
+const sanitizeServiceIds = async (services = []) => {
+    if (!Array.isArray(services) || services.length === 0) return [];
+
+    const ids = services
+        .map((service) => service?._id || service)
+        .filter(Boolean)
+        .map((service) => service.toString());
+
+    if (ids.length === 0) return [];
+
+    const validServices = await Service.find({
+        _id: { $in: ids },
+        isDeleted: { $ne: true },
+    }).select("_id").lean();
+
+    const validSet = new Set(validServices.map((service) => service._id.toString()));
+    return ids.filter((id, index) => validSet.has(id) && ids.indexOf(id) === index);
 };
 
 // ──────────────────────────────────────────────────────────────────
@@ -64,17 +103,30 @@ const calculateAvailableSlots = (startTime, endTime, duration, bookedAppointment
 export const getDoctors = async (req, res, next) => {
     try {
         const { serviceId } = req.query;
+        const isAdmin = req.user?.role === "admin";
 
         // Populate userId để lấy fullName, email, phone, avatar
-        const populate = { path: "userId", select: "fullName email phone avatar" };
+        const populate = { path: "userId", select: "fullName email phone avatar isActive" };
+        const servicePopulate = getServicesPopulate(isAdmin);
 
         let doctors = [];
 
         if (serviceId) {
+            const service = await Service.findOne({
+                _id: serviceId,
+                isDeleted: { $ne: true },
+                ...(isAdmin ? {} : { isActive: true }),
+            }).select("_id").lean();
+            if (!service) return apiResponse(res, 200, "Doctors list retrieved", []);
+
             // ONLY filter by services array. NO fallback to all doctors.
-            doctors = await Doctor.find({ services: serviceId }).populate(populate);
+            doctors = await Doctor.find({ services: serviceId }).populate(populate).populate(servicePopulate);
         } else {
-            doctors = await Doctor.find({}).populate(populate);
+            doctors = await Doctor.find({}).populate(populate).populate(servicePopulate);
+        }
+
+        if (!isAdmin) {
+            doctors = doctors.filter((doctor) => doctor.userId?.isActive !== false);
         }
 
         return apiResponse(res, 200, "Doctors list retrieved", doctors);
@@ -143,11 +195,11 @@ export const getAggregatedSlots = async (req, res, next) => {
         const dayOfWeek = targetDate.getDay();
         const weekStart = getMonday(targetDate);
 
-        const service = await Service.findById(serviceId);
+        const service = await Service.findOne({ _id: serviceId, isActive: true, isDeleted: { $ne: true } });
         if (!service) return res.status(404).json({ success: false, message: "Không tìm thấy dịch vụ" });
         const duration = service.duration || 30;
 
-        const populate = { path: "userId", select: "fullName email phone avatar" };
+        const populate = { path: "userId", select: "fullName email phone avatar isActive" };
         const doctors = await Doctor.find({ services: serviceId }).populate(populate);
 
         if (doctors.length === 0) {
@@ -163,6 +215,7 @@ export const getAggregatedSlots = async (req, res, next) => {
 
         for (const doctor of doctors) {
             if (!doctor.userId) continue;
+            if (doctor.userId?.isActive === false) continue;
 
             // Ưu tiên: lịch tuần cụ thể trước, fallback to recurring (weekStart: null)
             let scheduleEntry = await Schedule.findOne({
@@ -329,8 +382,13 @@ export const getAvailableSlots = async (req, res, next) => {
 // ──────────────────────────────────────────────────────────────────
 export const getDoctorById = async (req, res, next) => {
     try {
-        const doctor = await Doctor.findById(req.params.id).populate("userId", "fullName email avatar");
+        const doctor = await Doctor.findById(req.params.id)
+            .populate("userId", "fullName email phone avatar isActive")
+            .populate(getServicesPopulate(false));
         if (!doctor) return res.status(404).json({ success: false, message: "Doctor not found" });
+        if (doctor.userId?.isActive === false) {
+            return res.status(404).json({ success: false, message: "Doctor not found" });
+        }
         return apiResponse(res, 200, "Doctor details retrieved", doctor);
     } catch (error) {
         next(error);
@@ -360,6 +418,7 @@ export const updateDoctorProfile = async (req, res, next) => {
             { $set: req.body },
             { new: true, runValidators: true }
         );
+        emitDoctorChanged("profile-updated", doctor);
         return apiResponse(res, 200, "Doctor profile updated", doctor);
     } catch (error) {
         next(error);
@@ -416,6 +475,8 @@ export const adminCreateDoctor = async (req, res, next) => {
             isActive: true,
         });
 
+        const cleanServices = await sanitizeServiceIds(services);
+
         const doctor = await Doctor.create({
             userId: user._id,
             specialization,
@@ -423,12 +484,13 @@ export const adminCreateDoctor = async (req, res, next) => {
             bio: bio || "",
             licenseNumber: `BS-${Date.now()}`,
             // Assign services nếu được cung cấp
-            services: Array.isArray(services) ? services : [],
+            services: cleanServices,
         });
 
         const populatedDoctor = await Doctor.findById(doctor._id)
             .populate("userId", "fullName email phone")
-            .populate("services", "name");
+            .populate(getServicesPopulate(true));
+        emitDoctorChanged("created", populatedDoctor);
         return apiResponse(res, 201, "Đã tạo bác sĩ thành công", populatedDoctor);
     } catch (error) {
         next(error);
@@ -456,7 +518,7 @@ export const adminUpdateDoctor = async (req, res, next) => {
         if (experience !== undefined) updateFields.experience = experience;
         if (bio !== undefined) updateFields.bio = bio;
         // Cho phép cập nhật services array
-        if (Array.isArray(services)) updateFields.services = services;
+        if (Array.isArray(services)) updateFields.services = await sanitizeServiceIds(services);
 
         const updatedDoctor = await Doctor.findByIdAndUpdate(
             id,
@@ -464,8 +526,9 @@ export const adminUpdateDoctor = async (req, res, next) => {
             { new: true }
         )
             .populate("userId", "fullName email phone")
-            .populate("services", "name");
+            .populate(getServicesPopulate(true));
 
+        emitDoctorChanged("updated", updatedDoctor);
         return apiResponse(res, 200, "Đã cập nhật bác sĩ", updatedDoctor);
     } catch (error) {
         next(error);
@@ -478,9 +541,11 @@ export const adminDeleteDoctor = async (req, res, next) => {
         const doctor = await Doctor.findById(id);
         if (!doctor) return res.status(404).json({ success: false, message: "Không tìm thấy bác sĩ" });
 
-        await User.findByIdAndDelete(doctor.userId);
+        const userId = doctor.userId;
+        await User.findByIdAndDelete(userId);
         await Doctor.findByIdAndDelete(id);
 
+        emitDoctorChanged("deleted", { _id: id, userId });
         return apiResponse(res, 200, "Đã xóa bác sĩ thành công");
     } catch (error) {
         next(error);

@@ -1,9 +1,6 @@
 import { useEffect, useState, useMemo } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
@@ -12,13 +9,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -29,29 +19,40 @@ import {
   Calendar,
   FileText,
   Loader2,
-  CheckCircle,
-  Pencil,
   ClipboardList,
   User,
 } from "lucide-react";
 import axiosInstance from "@/services/axiosInstance";
 import { toast } from "sonner";
-import { getAvatarUrl } from "@/utils/getAvatarUrl";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
+import UserAvatar from "@/components/common/UserAvatar";
+import { isAppointmentOverdue } from "@/utils/appointmentStatus";
 
 // ── Status helpers ───────────────────────────────────────────────
 const STATUS_LABELS = {
   pending: "Chờ xác nhận",
   confirmed: "Đã xác nhận",
   rescheduled: "Đổi lịch",
+  in_progress: "Đang khám",
   completed: "Hoàn thành",
   cancelled: "Đã hủy",
 };
 
-function ApptBadge({ status }) {
+function ApptBadge({ appointment }) {
+  if (isAppointmentOverdue(appointment)) {
+    return (
+      <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-200">
+        Quá hạn
+      </Badge>
+    );
+  }
+
+  const status = appointment?.status;
   const colorMap = {
     pending:     "bg-yellow-50 text-yellow-700 border-yellow-200",
     confirmed:   "bg-blue-50 text-blue-700 border-blue-200",
     rescheduled: "bg-purple-50 text-purple-700 border-purple-200",
+    in_progress: "bg-indigo-50 text-indigo-700 border-indigo-200",
     completed:   "bg-green-50 text-green-700 border-green-200",
     cancelled:   "bg-red-50 text-red-700 border-red-200",
   };
@@ -70,23 +71,10 @@ function PatientDetailDialog({ patient, open, onClose }) {
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [loadingAppts, setLoadingAppts] = useState(false);
 
-  // Form nhập kết quả mới
-  const [selectedApptId, setSelectedApptId] = useState("");
-  const [noteForm, setNoteForm] = useState({
-    diagnosis: "",
-    treatment: "",
-    prescription: "",
-    note: "",
-    nextDate: "",
-  });
-  const [submitting, setSubmitting] = useState(false);
-
   // Fetch khi mở dialog
   useEffect(() => {
     if (!open || !patient) return;
     setTab("history");
-    setNoteForm({ diagnosis: "", treatment: "", prescription: "", note: "", nextDate: "" });
-    setSelectedApptId("");
 
     // Fetch lịch sử kết quả
     setLoadingRecords(true);
@@ -96,7 +84,7 @@ function PatientDetailDialog({ patient, open, onClose }) {
       .catch(() => setRecords([]))
       .finally(() => setLoadingRecords(false));
 
-    // Fetch các lịch hẹn chưa có kết quả của bệnh nhân này (với doctor hiện tại)
+    // Fetch các lịch hẹn của bệnh nhân này với doctor hiện tại
     setLoadingAppts(true);
     axiosInstance
       .get("/appointments")
@@ -104,43 +92,18 @@ function PatientDetailDialog({ patient, open, onClose }) {
         const all = res.data.data || [];
         const patientApptList = all.filter(
           (a) =>
-            (a.patientId?._id || a.patientId) === patient._id &&
-            ["pending", "confirmed", "rescheduled", "completed"].includes(a.status)
-        );
+            (a.patientId?._id || a.patientId) === patient._id
+        ).sort((a, b) => {
+          const dateA = new Date(a.appointmentDate || a.date || 0);
+          const dateB = new Date(b.appointmentDate || b.date || 0);
+          if (dateB - dateA !== 0) return dateB - dateA;
+          return (b.startTime || b.timeSlot || "").localeCompare(a.startTime || a.timeSlot || "");
+        });
         setPatientAppts(patientApptList);
       })
       .catch(() => setPatientAppts([]))
       .finally(() => setLoadingAppts(false));
   }, [open, patient]);
-
-  const handleSubmitResult = async () => {
-    if (!selectedApptId) {
-      toast.error("Vui lòng chọn lịch hẹn");
-      return;
-    }
-    if (!noteForm.diagnosis.trim() || !noteForm.treatment.trim()) {
-      toast.error("Vui lòng nhập chẩn đoán và phương pháp điều trị");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await axiosInstance.post("/exam-results", {
-        appointmentId: selectedApptId,
-        ...noteForm,
-      });
-      toast.success("Lưu kết quả khám thành công!");
-      // Refresh records
-      const res = await axiosInstance.get(`/exam-results/by-patient?patientId=${patient._id}`);
-      setRecords(res.data.data || []);
-      setNoteForm({ diagnosis: "", treatment: "", prescription: "", note: "", nextDate: "" });
-      setSelectedApptId("");
-      setTab("history");
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Lưu kết quả thất bại");
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   if (!patient) return null;
 
@@ -149,10 +112,12 @@ function PatientDetailDialog({ patient, open, onClose }) {
       <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-3">
-            <img
-              src={getAvatarUrl(patient.avatar, patient.email)}
-              alt={patient.name}
-              className="h-9 w-9 rounded-full object-cover bg-muted"
+            <UserAvatar
+              avatar={patient.avatar}
+              name={patient.name}
+              email={patient.email}
+              size="sm"
+              className="bg-muted ring-0"
             />
             {patient.name}
           </DialogTitle>
@@ -185,10 +150,6 @@ function PatientDetailDialog({ patient, open, onClose }) {
               <Calendar className="h-4 w-4" />
               Lịch hẹn ({patientAppts.length})
             </TabsTrigger>
-            <TabsTrigger value="add" className="gap-1.5">
-              <Pencil className="h-4 w-4" />
-              Nhập kết quả
-            </TabsTrigger>
           </TabsList>
 
           {/* ── Lịch sử kết quả ── */}
@@ -202,7 +163,7 @@ function PatientDetailDialog({ patient, open, onClose }) {
                 <ClipboardList className="h-10 w-10 text-muted-foreground mb-3" />
                 <p className="font-medium">Chưa có lịch sử khám</p>
                 <p className="text-sm text-muted-foreground mt-1">
-                  Nhấn tab "Nhập kết quả" để thêm kết quả khám mới
+                  Chưa có kết quả khám nào cho bệnh nhân này
                 </p>
               </div>
             ) : (
@@ -280,125 +241,13 @@ function PatientDetailDialog({ patient, open, onClose }) {
                             {a.startTime || a.timeSlot || ""}
                           </p>
                         </div>
-                        <ApptBadge status={a.status} />
+                        <ApptBadge appointment={a} />
                       </div>
                     );
                   })}
                 </div>
               </ScrollArea>
             )}
-          </TabsContent>
-
-          {/* ── Nhập kết quả mới ── */}
-          <TabsContent value="add" className="flex-1 overflow-auto mt-3">
-            <div className="space-y-4">
-              {/* Chọn lịch hẹn */}
-              <div className="space-y-2">
-                <Label>Chọn lịch hẹn <span className="text-destructive">*</span></Label>
-                {loadingAppts ? (
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" /> Đang tải...
-                  </div>
-                ) : patientAppts.filter(a => a.status !== "cancelled").length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Bệnh nhân chưa có lịch hẹn nào</p>
-                ) : (
-                  <Select value={selectedApptId} onValueChange={setSelectedApptId}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Chọn lịch hẹn..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {patientAppts
-                        .filter(a => a.status !== "cancelled")
-                        .map((a) => {
-                          const date = a.appointmentDate || a.date;
-                          const svc = a.serviceId?.name || a.serviceName || "Dịch vụ";
-                          return (
-                            <SelectItem key={a._id} value={a._id}>
-                              {svc} —{" "}
-                              {date ? new Date(date).toLocaleDateString("vi-VN") : "?"}{" "}
-                              ({STATUS_LABELS[a.status] || a.status})
-                            </SelectItem>
-                          );
-                        })}
-                    </SelectContent>
-                  </Select>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="pat-diagnosis">
-                  Chẩn đoán <span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="pat-diagnosis"
-                  value={noteForm.diagnosis}
-                  onChange={(e) => setNoteForm({ ...noteForm, diagnosis: e.target.value })}
-                  placeholder="Nhập chẩn đoán bệnh"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="pat-treatment">
-                  Phương pháp điều trị <span className="text-destructive">*</span>
-                </Label>
-                <Textarea
-                  id="pat-treatment"
-                  value={noteForm.treatment}
-                  onChange={(e) => setNoteForm({ ...noteForm, treatment: e.target.value })}
-                  placeholder="Mô tả phương pháp điều trị"
-                  rows={3}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="pat-prescription">Đơn thuốc</Label>
-                <Textarea
-                  id="pat-prescription"
-                  value={noteForm.prescription}
-                  onChange={(e) => setNoteForm({ ...noteForm, prescription: e.target.value })}
-                  placeholder="Kê đơn thuốc (tên thuốc, liều lượng, cách dùng)"
-                  rows={3}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="pat-note">Ghi chú / Lời dặn bệnh nhân</Label>
-                <Textarea
-                  id="pat-note"
-                  value={noteForm.note}
-                  onChange={(e) => setNoteForm({ ...noteForm, note: e.target.value })}
-                  placeholder="Ghi chú thêm hoặc lời dặn cho bệnh nhân"
-                  rows={2}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="pat-nextdate">Ngày tái khám đề nghị</Label>
-                <input
-                  id="pat-nextdate"
-                  type="date"
-                  value={noteForm.nextDate}
-                  min={new Date(Date.now() + 86400000).toISOString().split("T")[0]}
-                  onChange={(e) => setNoteForm({ ...noteForm, nextDate: e.target.value })}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                />
-                <p className="text-xs text-muted-foreground">
-                  Nếu điền, bệnh nhân sẽ nhận thông báo nhắc tái khám.
-                </p>
-              </div>
-
-              <Button
-                onClick={handleSubmitResult}
-                disabled={submitting || !selectedApptId}
-                className="w-full"
-              >
-                {submitting ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Đang lưu...</>
-                ) : (
-                  <><CheckCircle className="mr-2 h-4 w-4" />Lưu kết quả khám</>
-                )}
-              </Button>
-            </div>
           </TabsContent>
         </Tabs>
       </DialogContent>
@@ -408,6 +257,7 @@ function PatientDetailDialog({ patient, open, onClose }) {
 
 // ── Main Page ────────────────────────────────────────────────────
 export default function DoctorPatientsPage() {
+  const refreshKey = useRealtimeRefresh(["appointment:changed", "exam-result:changed", "patient:changed", "user:changed"]);
   const [allPatients, setAllPatients] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -422,14 +272,25 @@ export default function DoctorPatientsPage() {
       const patientMap = new Map();
       appts.forEach((a) => {
         const pid = a.patientId?._id;
-        if (pid && !patientMap.has(pid)) {
+        if (!pid) return;
+        const appointmentDate = new Date(a.appointmentDate || a.date || 0);
+        if (!patientMap.has(pid)) {
           patientMap.set(pid, {
             _id: pid,
             name: a.patientId.fullName,
             phone: a.patientId.phone,
             email: a.patientId.email,
             avatar: a.patientId.avatar,
+            appointmentsCount: 0,
+            completedCount: 0,
+            lastAppointment: null,
           });
+        }
+        const patient = patientMap.get(pid);
+        patient.appointmentsCount += 1;
+        if (a.status === "completed") patient.completedCount += 1;
+        if (!patient.lastAppointment || appointmentDate > new Date(patient.lastAppointment.appointmentDate || patient.lastAppointment.date || 0)) {
+          patient.lastAppointment = a;
         }
       });
       setAllPatients([...patientMap.values()]);
@@ -443,7 +304,7 @@ export default function DoctorPatientsPage() {
 
   useEffect(() => {
     fetchPatients();
-  }, []);
+  }, [refreshKey]);
 
   const patients = useMemo(() => {
     if (!search.trim()) return allPatients;
@@ -471,23 +332,56 @@ export default function DoctorPatientsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="page-heading">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Bệnh nhân</h1>
-          <p className="text-muted-foreground">
-            Danh sách bệnh nhân — click để xem hồ sơ và nhập kết quả
+          <p className="text-sm font-medium text-primary">Hồ sơ bệnh nhân</p>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Bệnh nhân của tôi</h1>
+          <p className="mt-1 text-muted-foreground">
+            Tra cứu bệnh nhân từng đặt lịch với bạn, xem lịch sử khám và lịch hẹn liên quan.
           </p>
         </div>
-        <div className="relative w-full sm:w-64">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Tìm kiếm bệnh nhân..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
-          />
-        </div>
       </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card className="stat-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Tổng bệnh nhân</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-primary">{allPatients.length}</div>
+          </CardContent>
+        </Card>
+        <Card className="stat-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Lượt hẹn</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{allPatients.reduce((sum, item) => sum + item.appointmentsCount, 0)}</div>
+          </CardContent>
+        </Card>
+        <Card className="stat-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Đã khám</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-green-600">{allPatients.reduce((sum, item) => sum + item.completedCount, 0)}</div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card className="soft-card">
+        <CardContent className="p-4">
+          <div className="relative max-w-md">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Tìm theo tên, số điện thoại hoặc email..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9"
+            />
+          </div>
+        </CardContent>
+      </Card>
 
       {patients.length === 0 ? (
         <Card>
@@ -506,15 +400,17 @@ export default function DoctorPatientsPage() {
           {patients.map((patient) => (
             <Card
               key={patient._id}
-              className="cursor-pointer hover:shadow-md hover:border-primary/30 transition-all duration-200"
+              className="cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md"
               onClick={() => handleOpen(patient)}
             >
               <CardHeader>
                 <div className="flex items-center gap-3">
-                  <img
-                    src={getAvatarUrl(patient.avatar, patient.email)}
-                    alt={patient.name}
-                    className="h-10 w-10 rounded-full object-cover bg-muted shrink-0"
+                  <UserAvatar
+                    avatar={patient.avatar}
+                    name={patient.name}
+                    email={patient.email}
+                    size="md"
+                    className="bg-muted ring-0"
                   />
                   <div className="min-w-0">
                     <CardTitle className="text-base truncate">{patient.name}</CardTitle>
@@ -530,8 +426,18 @@ export default function DoctorPatientsPage() {
                   <Mail className="h-4 w-4 shrink-0" />
                   <span className="truncate">{patient.email}</span>
                 </div>
-                <p className="text-xs text-primary mt-3 font-medium">
-                  Nhấn để xem hồ sơ &amp; nhập kết quả →
+                <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-lg bg-muted/60 p-2">
+                    <p className="text-muted-foreground">Lượt hẹn</p>
+                    <p className="font-semibold">{patient.appointmentsCount}</p>
+                  </div>
+                  <div className="rounded-lg bg-muted/60 p-2">
+                    <p className="text-muted-foreground">Đã khám</p>
+                    <p className="font-semibold">{patient.completedCount}</p>
+                  </div>
+                </div>
+                <p className="mt-3 text-xs font-medium text-primary">
+                  Xem hồ sơ bệnh nhân →
                 </p>
               </CardContent>
             </Card>

@@ -4,6 +4,11 @@ import { createRequire } from "module";
 import KnowledgeDocument from "./knowledgeDocument.model.js";
 import Knowledge from "./knowledge.model.js";
 import apiResponse from "../../utils/apiResponse.js";
+import {
+    deleteKnowledgeVectorsByIds,
+    getKnowledgeVectorId,
+    upsertKnowledgeVectors,
+} from "../../rag/retriever/chromaKnowledgeStore.js";
 
 // Dùng createRequire để tránh lỗi ESM với pdf-parse, mammoth, xlsx
 const require = createRequire(import.meta.url);
@@ -124,7 +129,8 @@ async function processFileAsync(docRecord, filePath, fileName, category) {
             isActive: true,
         }));
 
-        await Knowledge.insertMany(knowledgeDocs);
+        const insertedDocs = await Knowledge.insertMany(knowledgeDocs);
+        await upsertKnowledgeVectors(insertedDocs);
 
         docRecord.status = "completed";
         docRecord.chunksCreated = chunks.length;
@@ -166,7 +172,11 @@ export const deleteDocument = async (req, res, next) => {
             return res.status(404).json({ success: false, message: "Không tìm thấy tài liệu" });
         }
 
-        const deleted = await Knowledge.deleteMany({ source: `file:${doc.fileName}` });
+        const source = `file:${doc.fileName}`;
+        const chunks = await Knowledge.find({ source }).select("_id").lean();
+        await deleteKnowledgeVectorsByIds(chunks.map((chunk) => getKnowledgeVectorId(chunk._id)));
+
+        const deleted = await Knowledge.deleteMany({ source });
         await KnowledgeDocument.findByIdAndDelete(req.params.id);
 
         return apiResponse(res, 200, `Đã xóa tài liệu và ${deleted.deletedCount} đoạn kiến thức liên quan`);

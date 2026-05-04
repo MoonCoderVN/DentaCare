@@ -43,7 +43,9 @@ export const sendMessage = async (req, res, next) => {
         }
 
         // Run AI Chain
-        const aiResponseText = await runRagChain(message, session.messages, userContext);
+        const ragResult = await runRagChain(message, session.messages, userContext);
+        const aiResponseText = typeof ragResult === "string" ? ragResult : ragResult.answer;
+        const sources = Array.isArray(ragResult?.sources) ? ragResult.sources : [];
 
         // Update session
         session.messages.push({ role: "user", content: message });
@@ -52,6 +54,7 @@ export const sendMessage = async (req, res, next) => {
 
         return apiResponse(res, 200, "AI response generated", { 
             answer: aiResponseText,
+            sources,
             sessionId: session._id 
         });
     } catch (error) {
@@ -83,8 +86,10 @@ export const sendPublicMessage = async (req, res, next) => {
         }
 
         // Gọi RAG chain không có lịch sử (widget là anonymous)
-        const answer = await runRagChain(message, []);
-        return apiResponse(res, 200, "AI response generated", { answer });
+        const ragResult = await runRagChain(message, []);
+        const answer = typeof ragResult === "string" ? ragResult : ragResult.answer;
+        const sources = Array.isArray(ragResult?.sources) ? ragResult.sources : [];
+        return apiResponse(res, 200, "AI response generated", { answer, sources });
     } catch (error) {
         next(error);
     }
@@ -107,4 +112,3 @@ export const clearChatHistory = async (req, res, next) => {
         next(error);
     }
 };
-

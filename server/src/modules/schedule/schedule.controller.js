@@ -1,6 +1,22 @@
 import Schedule from "./schedule.model.js";
 import Doctor from "../doctor/doctor.model.js";
 import apiResponse from "../../utils/apiResponse.js";
+import { emitPublic, emitToRole, emitToUser } from "../../realtime/socket.js";
+
+const emitScheduleChanged = (action, scheduleOrPayload = {}) => {
+    const doctorUserId = scheduleOrPayload.doctorId;
+    const payload = {
+        action,
+        scheduleId: scheduleOrPayload._id?.toString(),
+        doctorUserId: doctorUserId?.toString(),
+        weekStart: scheduleOrPayload.weekStart,
+        dayOfWeek: scheduleOrPayload.dayOfWeek,
+    };
+    emitToRole("admin", "schedule:changed", payload);
+    emitToRole("doctor", "schedule:changed", payload);
+    emitToUser(doctorUserId, "schedule:changed", payload);
+    emitPublic("slots:changed", payload);
+};
 
 // Helper: rebuild Doctor.schedule từ Schedule collection
 const syncDoctorSchedule = async (userId) => {
@@ -81,6 +97,7 @@ export const createSchedule = async (req, res, next) => {
              return res.status(400).json({ success: false, message: "Bắt buộc phải chọn tuần" });
         }
         const schedule = await Schedule.create({ ...scheduleData, doctorId: targetUserId });
+        emitScheduleChanged("created", schedule);
         return apiResponse(res, 201, "Schedule created", schedule);
     } catch (error) {
         next(error);
@@ -93,6 +110,7 @@ export const updateSchedule = async (req, res, next) => {
         if (schedule && !schedule.weekStart) {
             await syncDoctorSchedule(schedule.doctorId);
         }
+        emitScheduleChanged("updated", schedule);
         return apiResponse(res, 200, "Schedule updated", schedule);
     } catch (error) {
         next(error);
@@ -104,6 +122,7 @@ export const deleteSchedule = async (req, res, next) => {
         const schedule = await Schedule.findById(req.params.id);
         if (schedule) {
             await Schedule.findByIdAndDelete(req.params.id);
+            emitScheduleChanged("deleted", schedule);
         }
         return apiResponse(res, 200, "Schedule deleted");
     } catch (error) {
@@ -136,6 +155,7 @@ export const bulkCreateSchedules = async (req, res, next) => {
                     weekStart
                 });
                 results.push(schedule);
+                emitScheduleChanged("bulk-upserted", schedule);
             }
         }
 

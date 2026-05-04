@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { Mail, Phone, Stethoscope, Award, Loader2, Star } from "lucide-react";
+import { Award, Loader2, Mail, Phone, Save, Star, Stethoscope, UserRound } from "lucide-react";
 import axiosInstance from "@/services/axiosInstance";
 
 export default function DoctorProfilePage() {
@@ -26,7 +27,6 @@ export default function DoctorProfilePage() {
   useEffect(() => {
     const fetchProfile = async () => {
       try {
-        // Tách 2 calls: user info + doctor profile
         const [userRes, doctorRes] = await Promise.allSettled([
           axiosInstance.get("/users/me"),
           axiosInstance.get("/doctors/profile/me"),
@@ -45,6 +45,7 @@ export default function DoctorProfilePage() {
         });
       } catch (error) {
         console.error("Failed to fetch profile:", error);
+        toast.error("Không thể tải hồ sơ bác sĩ");
       } finally {
         setLoading(false);
       }
@@ -53,13 +54,12 @@ export default function DoctorProfilePage() {
     if (user) fetchProfile();
   }, [user]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     setSaving(true);
     let hasError = false;
 
     try {
-      // Call 1: update user info
       await axiosInstance.put("/users/profile", {
         fullName: formData.name,
         phone: formData.phone,
@@ -70,7 +70,6 @@ export default function DoctorProfilePage() {
     }
 
     try {
-      // Call 2: update doctor profile
       await axiosInstance.put("/doctors/profile/me", {
         specialization: formData.specialty,
         experience: formData.experience,
@@ -84,7 +83,7 @@ export default function DoctorProfilePage() {
     if (hasError) {
       toast.error("Cập nhật thất bại, vui lòng thử lại");
     } else {
-      toast.success("Cập nhật hồ sơ thành công!");
+      toast.success("Cập nhật hồ sơ thành công");
     }
     setSaving(false);
   };
@@ -97,103 +96,116 @@ export default function DoctorProfilePage() {
     );
   }
 
+  const rating = Number(doctorProfile?.rating || 0);
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Hồ sơ bác sĩ</h1>
-        <p className="text-muted-foreground">
-          Quản lý thông tin cá nhân và chuyên môn
-        </p>
+      <div className="page-heading">
+        <div>
+          <p className="text-sm font-medium text-primary">Hồ sơ bác sĩ</p>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Thông tin cá nhân và chuyên môn</h1>
+          <p className="mt-1 text-muted-foreground">
+            Cập nhật thông tin hiển thị cho bệnh nhân và phục vụ quản lý lịch khám.
+          </p>
+        </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Profile Card */}
-        <Card className="lg:col-span-1">
-          <CardHeader className="text-center">
-            <div className="mx-auto mb-4 flex flex-col items-center gap-2">
+      <div className="grid gap-6 xl:grid-cols-[360px_1fr]">
+        <Card className="soft-card overflow-hidden">
+          <div className="h-24 bg-gradient-to-r from-primary/20 via-sky-100 to-primary/10" />
+          <CardContent className="-mt-12 space-y-5 p-6">
+            <div className="flex flex-col items-center text-center">
               <AvatarUpload size="lg" />
-              <p className="text-xs text-muted-foreground">Nhấn vào ảnh để thay đổi</p>
+              <p className="mt-2 text-xs text-muted-foreground">Nhấn vào ảnh để thay đổi avatar</p>
+              <h2 className="mt-4 text-xl font-bold">BS. {formData.name || user?.fullName}</h2>
+              <p className="text-sm text-muted-foreground">
+                {formData.specialty || "Chưa cập nhật chuyên khoa"}
+              </p>
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                <Badge variant="secondary">{formData.experience || 0} năm kinh nghiệm</Badge>
+                {rating > 0 && <Badge variant="outline">{rating.toFixed(1)}/5 đánh giá</Badge>}
+              </div>
             </div>
-            <CardTitle>BS. {user?.fullName}</CardTitle>
-            <CardDescription>
-              {formData.specialty || "Chưa cập nhật chuyên khoa"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3 text-sm">
+
+            <div className="space-y-3 rounded-xl border bg-muted/20 p-4 text-sm">
               <div className="flex items-center gap-3">
                 <Mail className="h-4 w-4 text-muted-foreground" />
-                <span>{user?.email}</span>
+                <span className="break-all">{user?.email}</span>
               </div>
               <div className="flex items-center gap-3">
                 <Phone className="h-4 w-4 text-muted-foreground" />
-                <span>{formData.phone || "Chưa cập nhật"}</span>
+                <span>{formData.phone || "Chưa cập nhật số điện thoại"}</span>
               </div>
               <div className="flex items-center gap-3">
                 <Stethoscope className="h-4 w-4 text-muted-foreground" />
-                <span>{formData.specialty || "Chưa cập nhật"}</span>
+                <span>{formData.specialty || "Chưa cập nhật chuyên khoa"}</span>
               </div>
               <div className="flex items-center gap-3">
                 <Award className="h-4 w-4 text-muted-foreground" />
-                <span>{formData.experience} năm kinh nghiệm</span>
+                <span>{formData.experience || 0} năm kinh nghiệm</span>
               </div>
             </div>
-            {doctorProfile?.rating > 0 && (
-              <div className="mt-4 pt-4 border-t text-center">
-                <div className="text-2xl font-bold text-yellow-500 flex justify-center">
-                  {Array.from({ length: Math.floor(doctorProfile.rating) }).map((_, i) => (
-                    <Star key={i} className="h-5 w-5 fill-current" />
+
+            {rating > 0 && (
+              <div className="rounded-xl border bg-yellow-50/70 p-4 text-center">
+                <div className="flex justify-center text-yellow-500">
+                  {Array.from({ length: Math.max(1, Math.floor(rating)) }).map((_, index) => (
+                    <Star key={index} className="h-5 w-5 fill-current" />
                   ))}
                 </div>
-                <p className="text-sm text-muted-foreground">
-                  Đánh giá: {doctorProfile.rating}/5
-                </p>
+                <p className="mt-1 text-sm text-yellow-800">Đánh giá trung bình từ bệnh nhân</p>
               </div>
             )}
           </CardContent>
         </Card>
 
-        {/* Edit Form */}
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Chỉnh sửa thông tin</CardTitle>
-            <CardDescription>
-              Cập nhật thông tin cá nhân và chuyên môn
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-6">
+          <Card className="soft-card">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <UserRound className="h-5 w-5 text-primary" />
+                Thông tin cá nhân
+              </CardTitle>
+              <CardDescription>Thông tin liên hệ dùng trong hồ sơ và lịch hẹn.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="name">Họ và tên</Label>
+                <Input
+                  id="name"
+                  value={formData.name}
+                  onChange={(event) => setFormData({ ...formData, name: event.target.value })}
+                  placeholder="Nguyễn Văn A"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="phone">Số điện thoại</Label>
+                <Input
+                  id="phone"
+                  value={formData.phone}
+                  onChange={(event) => setFormData({ ...formData, phone: event.target.value })}
+                  placeholder="0901234567"
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="soft-card">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Stethoscope className="h-5 w-5 text-primary" />
+                Thông tin chuyên môn
+              </CardTitle>
+              <CardDescription>Chuyên khoa, kinh nghiệm và giới thiệu ngắn về bác sĩ.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="name">Họ và tên</Label>
-                  <Input
-                    id="name"
-                    value={formData.name}
-                    onChange={(e) =>
-                      setFormData({ ...formData, name: e.target.value })
-                    }
-                    placeholder="Nguyễn Văn A"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="phone">Số điện thoại</Label>
-                  <Input
-                    id="phone"
-                    value={formData.phone}
-                    onChange={(e) =>
-                      setFormData({ ...formData, phone: e.target.value })
-                    }
-                    placeholder="0901234567"
-                  />
-                </div>
                 <div className="space-y-2">
                   <Label htmlFor="specialty">Chuyên khoa</Label>
                   <Input
                     id="specialty"
                     value={formData.specialty}
-                    onChange={(e) =>
-                      setFormData({ ...formData, specialty: e.target.value })
-                    }
+                    onChange={(event) => setFormData({ ...formData, specialty: event.target.value })}
                     placeholder="Nha khoa tổng quát"
                   />
                 </div>
@@ -204,11 +216,8 @@ export default function DoctorProfilePage() {
                     type="number"
                     min="0"
                     value={formData.experience}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        experience: parseInt(e.target.value) || 0,
-                      })
+                    onChange={(event) =>
+                      setFormData({ ...formData, experience: Number(event.target.value) || 0 })
                     }
                   />
                 </div>
@@ -218,26 +227,30 @@ export default function DoctorProfilePage() {
                 <Textarea
                   id="bio"
                   value={formData.bio}
-                  onChange={(e) =>
-                    setFormData({ ...formData, bio: e.target.value })
-                  }
-                  placeholder="Mô tả về kinh nghiệm và chuyên môn của bạn..."
-                  rows={4}
+                  onChange={(event) => setFormData({ ...formData, bio: event.target.value })}
+                  placeholder="Mô tả kinh nghiệm, chuyên môn và phong cách điều trị của bạn..."
+                  rows={5}
                 />
               </div>
-              <Button type="submit" disabled={saving}>
-                {saving ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Đang lưu...
-                  </>
-                ) : (
-                  "Lưu thay đổi"
-                )}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+
+          <div className="flex justify-end">
+            <Button type="submit" disabled={saving} className="min-w-40">
+              {saving ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Đang lưu...
+                </>
+              ) : (
+                <>
+                  <Save className="mr-2 h-4 w-4" />
+                  Lưu thay đổi
+                </>
+              )}
+            </Button>
+          </div>
+        </form>
       </div>
     </div>
   );

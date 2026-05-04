@@ -7,6 +7,7 @@ import apiResponse from "../../utils/apiResponse.js";
 import { createNotification } from "../notification/notification.service.js";
 import { sendEmail } from "../../utils/sendEmail.js";
 import { appointmentBookedTemplate, appointmentConfirmedTemplate } from "../../utils/emailTemplates.js";
+import { emitAppointmentChanged } from "../../realtime/socket.js";
 
 // Helper: lấy Monday của tuần chứa date (format YYYY-MM-DD)
 const getMonday = (date) => {
@@ -73,6 +74,32 @@ const checkSlotConflict = async (doctorId, date, startTime, endTime, excludeId =
         if (newStart < aEnd && newEnd > aStart) return true; // conflict
     }
     return false;
+};
+
+const getAppointmentDateTime = (appointment) => {
+    const apptTime = appointment?.startTime || appointment?.timeSlot;
+    const apptDate = appointment?.appointmentDate || appointment?.date;
+    if (!apptDate || !apptTime) return null;
+
+    const [hours, minutes] = String(apptTime).split(":").map(Number);
+    if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return null;
+
+    const apptDateTime = new Date(apptDate);
+    if (Number.isNaN(apptDateTime.getTime())) return null;
+    apptDateTime.setHours(hours, minutes, 0, 0);
+    return apptDateTime;
+};
+
+const ensurePatientCanModifyAppointment = (appointment, action = "thực hiện thao tác") => {
+    const apptDateTime = getAppointmentDateTime(appointment);
+    if (!apptDateTime) return null;
+
+    const twoHoursFromNow = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    if (apptDateTime < twoHoursFromNow) {
+        return `Không thể ${action} trong vòng 2 giờ trước khi khám. Vui lòng liên hệ phòng khám để được hỗ trợ.`;
+    }
+
+    return null;
 };
 
 // ──────────────────────────────────────────────────────────────────
@@ -208,6 +235,7 @@ export const createAppointment = async (req, res, next) => {
             console.error("Email gửi không thành công (đặt lịch):", emailErr.message);
         }
 
+        await emitAppointmentChanged(appointment, "created");
         return apiResponse(res, 201, "Đặt lịch thành công", appointment);
     } catch (error) {
         next(error);
@@ -290,6 +318,13 @@ export const rescheduleAppointment = async (req, res, next) => {
             });
         }
 
+        if (req.user.role === "patient") {
+            const timeRuleMessage = ensurePatientCanModifyAppointment(appointment, "đổi lịch");
+            if (timeRuleMessage) {
+                return res.status(400).json({ success: false, message: timeRuleMessage });
+            }
+        }
+
         // Date must be in the future
         const newDateObj = new Date(newDate);
         if (newDateObj < new Date()) {
@@ -347,6 +382,7 @@ export const rescheduleAppointment = async (req, res, next) => {
             );
         }
 
+        await emitAppointmentChanged(appointment, "rescheduled");
         return apiResponse(res, 200, "Đổi lịch thành công", appointment);
     } catch (error) {
         next(error);
@@ -408,6 +444,7 @@ export const cancelAppointment = async (req, res, next) => {
             `Lịch hẹn của bạn đã bị hủy. ${reason ? "Lý do: " + reason : ""}`
         );
 
+        await emitAppointmentChanged(appointment, "cancelled");
         return apiResponse(res, 200, "Hủy lịch thành công", appointment);
     } catch (error) {
         next(error);
@@ -434,6 +471,7 @@ export const completeAppointment = async (req, res, next) => {
         if (req.body.diagnosis) appointment.diagnosis = req.body.diagnosis;
         await appointment.save();
 
+        await emitAppointmentChanged(appointment, "completed");
         return apiResponse(res, 200, "Cập nhật hoàn thành thành công", appointment);
     } catch (error) {
         next(error);
@@ -495,6 +533,7 @@ export const confirmAppointment = async (req, res, next) => {
             console.error("Email gửi không thành công (xác nhận lịch):", emailErr.message);
         }
 
+        await emitAppointmentChanged(appointment, "confirmed");
         return apiResponse(res, 200, "Xác nhận lịch hẹn thành công", appointment);
     } catch (error) {
         next(error);
@@ -530,6 +569,7 @@ export const checkInAppointment = async (req, res, next) => {
             `Bạn đã được ghi nhận có mặt. Vui lòng chờ bác sĩ gọi tên.`
         );
 
+        await emitAppointmentChanged(appointment, "checked-in");
         return apiResponse(res, 200, "Check-in thành công", appointment);
     } catch (error) {
         next(error);

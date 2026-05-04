@@ -9,6 +9,7 @@
 
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { getMongoRetriever } from "../retriever/mongoRetriever.js";
+import { getChromaRetriever } from "../retriever/chromaRetriever.js";
 
 const SYSTEM_PROMPT = `Bạn là trợ lý ảo chuyên nghiệp của nha khoa DentaCare.
 Nhiệm vụ của bạn là hỗ trợ bệnh nhân với các chức năng chính:
@@ -47,16 +48,88 @@ const getGeminiKeys = () =>
         process.env.GEMINI_API_KEY_5,
     ].filter(Boolean);
 
-// ── Lấy context từ MongoDB Knowledge ──────────────────────────────
-const getContext = async (query) => {
+const uniqueDocTexts = (docs = []) => {
+    const seen = new Set();
+    return docs
+        .map((doc) => String(doc?.pageContent || "").trim())
+        .filter((text) => {
+            if (!text) return false;
+            const key = text.slice(0, 240).toLowerCase();
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
+};
+
+// ── Lấy context từ ChromaDB, fallback/kết hợp MongoDB Knowledge ─────
+const normalizeSource = (metadata = {}) => ({
+    title: metadata.title || metadata.source || "Nguồn tham khảo",
+    source: metadata.source || "manual",
+    category: metadata.category || "general",
+    knowledgeId: metadata.knowledgeId || "",
+});
+
+const normalizeContexts = (docs = [], limit = 8) => {
+    const seen = new Set();
+    const contexts = [];
+
+    docs.forEach((doc) => {
+        const content = String(doc?.pageContent || "").trim();
+        if (!content) return;
+        const key = content.slice(0, 240).toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        contexts.push({
+            content,
+            metadata: normalizeSource(doc?.metadata || {}),
+        });
+    });
+
+    return contexts.slice(0, limit);
+};
+
+const uniqueSources = (contexts = [], limit = 3) => {
+    const seen = new Set();
+    const sources = [];
+
+    contexts.forEach((context) => {
+        const source = normalizeSource(context.metadata || {});
+        const key = source.knowledgeId || `${source.source}:${source.title}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        sources.push(source);
+    });
+
+    return sources.slice(0, limit);
+};
+
+export const retrieveRagContext = async (query) => {
+    const docs = [];
+
+    try {
+        if (process.env.OPENAI_API_KEY) {
+            const chromaRetriever = await getChromaRetriever();
+            const chromaDocs = await chromaRetriever.invoke(query);
+            docs.push(...(Array.isArray(chromaDocs) ? chromaDocs : []));
+        }
+    } catch (err) {
+        console.warn("[RAG] ChromaDB retriever warning:", err.message);
+    }
+
     try {
         const retriever = getMongoRetriever(5);
-        const docs = await retriever.invoke(query);
-        return docs.map((d) => d.pageContent).join("\n\n---\n\n");
+        const mongoDocs = await retriever.invoke(query);
+        docs.push(...(Array.isArray(mongoDocs) ? mongoDocs : []));
     } catch (err) {
         console.warn("[RAG] MongoDB retriever warning:", err.message);
-        return "";
     }
+
+    const contexts = normalizeContexts(docs, 8);
+    return {
+        context: contexts.map((item) => item.content).join("\n\n---\n\n"),
+        sources: uniqueSources(contexts, 3),
+        contexts,
+    };
 };
 
 // ── Build prompt chung ─────────────────────────────────────────────
@@ -179,13 +252,13 @@ export const runRagChain = async (query, history = [], userContext = "") => {
     }
 
     try {
-        const context = await getContext(query);
+        const { context, sources } = await retrieveRagContext(query);
         const prompt = buildPrompt(query, history, context, userContext);
 
         // Thử Gemini trước
         if (hasGemini) {
             try {
-                return await callGemini(prompt);
+                return { answer: await callGemini(prompt), sources };
             } catch (err) {
                 if (err.message === "NO_GEMINI_KEYS" || err.message === "GEMINI_ALL_FAILED") {
                     console.warn("[RAG] Gemini hết quota → thử OpenAI...");
@@ -197,7 +270,7 @@ export const runRagChain = async (query, history = [], userContext = "") => {
 
         // Fallback sang OpenAI
         if (hasOpenAI) {
-            return await callOpenAI(prompt);
+            return { answer: await callOpenAI(prompt), sources };
         }
 
         return "Xin lỗi, hệ thống AI đang bận. Vui lòng thử lại sau hoặc gọi hotline 028-1234-5678.";

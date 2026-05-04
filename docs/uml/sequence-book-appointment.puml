@@ -1,0 +1,44 @@
+@startuml
+title DentaCare - Sequence đặt lịch khám
+
+skinparam shadowing false
+skinparam sequence {
+  ArrowColor #338B9C
+  LifeLineBorderColor #338B9C
+  ParticipantBorderColor #338B9C
+  ParticipantBackgroundColor #F8FAFC
+}
+
+actor "Bệnh nhân" as Patient
+participant "React PatientBookPage" as UI
+participant "Appointment API" as AppointmentAPI
+participant "Doctor/Slot API" as DoctorAPI
+database "MongoDB" as DB
+participant "Notification Service" as Notify
+participant "Email Service" as Mail
+participant "Socket.IO" as Socket
+
+Patient -> UI : Chọn dịch vụ, ngày, giờ, bác sĩ
+UI -> DoctorAPI : GET /doctors/aggregated-slots?serviceId&date
+DoctorAPI -> DB : Tìm Service, Doctor, Schedule, Appointment
+DB --> DoctorAPI : Slot trống theo bác sĩ
+DoctorAPI --> UI : Danh sách slot và bác sĩ khả dụng
+
+Patient -> UI : Xác nhận đặt lịch
+UI -> AppointmentAPI : POST /appointments
+AppointmentAPI -> DB : Kiểm tra patient, doctor, service
+AppointmentAPI -> DB : Kiểm tra trùng lịch và giới hạn slot
+
+alt Slot hợp lệ
+  AppointmentAPI -> DB : Tạo Appointment(status=pending)
+  AppointmentAPI -> Notify : Tạo thông báo cho bệnh nhân/bác sĩ/admin
+  AppointmentAPI -> Mail : Gửi email tiếp nhận lịch hẹn
+  AppointmentAPI -> Socket : Emit appointment:changed, slots:changed
+  AppointmentAPI --> UI : Trả lịch hẹn đã tạo
+  UI --> Patient : Hiển thị đặt lịch thành công
+else Slot không hợp lệ
+  AppointmentAPI --> UI : Trả lỗi slot đã hết hoặc không khả dụng
+  UI --> Patient : Yêu cầu chọn khung giờ khác
+end
+
+@enduml

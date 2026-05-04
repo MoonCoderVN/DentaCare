@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import axiosInstance from "@/services/axiosInstance";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
+import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
 
 // ── Link resolver theo type + role ──────────────────────────────
 function resolveLink(notification, role) {
@@ -88,6 +89,24 @@ export default function NotificationDropdown() {
       setLoading(false);
     }
   };
+
+  useRealtimeEvent("notification:new", (payload) => {
+    const notification = payload?.notification;
+    setUnread((count) => count + 1);
+    if (notification) {
+      setNotifications((prev) => {
+        if (prev.some((item) => item._id === notification._id)) return prev;
+        return [notification, ...prev];
+      });
+    } else if (open) {
+      fetchNotifications();
+    }
+  });
+
+  useRealtimeEvent("notification:changed", () => {
+    fetchUnreadCount();
+    if (open) fetchNotifications();
+  });
 
   const handleToggle = () => {
     if (!open) fetchNotifications();

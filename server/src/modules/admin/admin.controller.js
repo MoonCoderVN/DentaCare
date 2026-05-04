@@ -4,6 +4,20 @@ import Service from "../service/service.model.js";
 import Doctor from "../doctor/doctor.model.js";
 import Patient from "../patient/patient.model.js";
 import apiResponse from "../../utils/apiResponse.js";
+import { emitPublic, emitToRole, emitToUser } from "../../realtime/socket.js";
+
+const emitAdminUserChanged = (action, user) => {
+    const userId = user?._id || user?.id;
+    const payload = { action, userId: userId?.toString(), role: user?.role };
+    emitToRole("admin", "user:changed", payload);
+    emitToUser(userId, "profile:changed", payload);
+    if (user?.role === "patient") emitToRole("admin", "patient:changed", payload);
+    if (user?.role === "doctor") {
+        emitToRole("admin", "doctor:changed", payload);
+        emitPublic("doctor:changed", payload);
+        emitPublic("public:landing-changed", { source: "doctor", action });
+    }
+};
 
 // ──────────────────────────────────────────────────────────────────
 // GET /admin/stats — Dashboard summary stats
@@ -163,6 +177,104 @@ export const getReports = async (req, res, next) => {
             count: s.count,
         }));
 
+        const operationalSummaryRaw = await Appointment.aggregate([
+            effectiveDateStage,
+            dateMatch,
+            {
+                $lookup: {
+                    from: "services",
+                    localField: "serviceId",
+                    foreignField: "_id",
+                    as: "service",
+                },
+            },
+            { $unwind: { path: "$service", preserveNullAndEmptyArrays: true } },
+            {
+                $group: {
+                    _id: null,
+                    total: { $sum: 1 },
+                    completed: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
+                    cancelled: { $sum: { $cond: [{ $eq: ["$status", "cancelled"] }, 1, 0] } },
+                    estimatedRevenue: {
+                        $sum: {
+                            $cond: [
+                                { $eq: ["$status", "completed"] },
+                                { $ifNull: ["$service.price", 0] },
+                                0,
+                            ],
+                        },
+                    },
+                },
+            },
+        ]);
+        const operationalBase = operationalSummaryRaw[0] || {};
+        const operationalSummary = {
+            totalAppointments: operationalBase.total || 0,
+            completedAppointments: operationalBase.completed || 0,
+            cancelledAppointments: operationalBase.cancelled || 0,
+            estimatedRevenue: operationalBase.estimatedRevenue || 0,
+            cancellationRate: operationalBase.total
+                ? Number(((operationalBase.cancelled / operationalBase.total) * 100).toFixed(1))
+                : 0,
+        };
+
+        const topDoctors = await Appointment.aggregate([
+            effectiveDateStage,
+            dateMatch,
+            { $group: { _id: "$doctorId", count: { $sum: 1 } } },
+            { $sort: { count: -1 } },
+            { $limit: 5 },
+            {
+                $lookup: {
+                    from: "doctors",
+                    localField: "_id",
+                    foreignField: "_id",
+                    as: "doctor",
+                },
+            },
+            { $unwind: { path: "$doctor", preserveNullAndEmptyArrays: true } },
+            {
+                $lookup: {
+                    from: "users",
+                    localField: "doctor.userId",
+                    foreignField: "_id",
+                    as: "user",
+                },
+            },
+            { $unwind: { path: "$user", preserveNullAndEmptyArrays: true } },
+            {
+                $project: {
+                    name: { $ifNull: ["$user.fullName", "Bác sĩ"] },
+                    specialization: "$doctor.specialization",
+                    count: 1,
+                },
+            },
+        ]);
+
+        const topServices = await Appointment.aggregate([
+            effectiveDateStage,
+            dateMatch,
+            { $group: { _id: "$serviceId", count: { $sum: 1 } } },
+            { $sort: { count: -1 } },
+            { $limit: 5 },
+            {
+                $lookup: {
+                    from: "services",
+                    localField: "_id",
+                    foreignField: "_id",
+                    as: "service",
+                },
+            },
+            { $unwind: { path: "$service", preserveNullAndEmptyArrays: true } },
+            {
+                $project: {
+                    name: { $ifNull: ["$service.name", "Dịch vụ"] },
+                    price: { $ifNull: ["$service.price", 0] },
+                    count: 1,
+                },
+            },
+        ]);
+
         // ── Main Chart Data (monthlyAppointments for UI) ──
         const mainChartPipeline = [
             effectiveDateStage,
@@ -253,6 +365,9 @@ export const getReports = async (req, res, next) => {
             appointmentsByStatus,
             patientGrowth,
             weeklyTrend,
+            operationalSummary,
+            topDoctors,
+            topServices,
         });
     } catch (error) {
         next(error);
@@ -298,6 +413,7 @@ export const createPatient = async (req, res, next) => {
         });
 
         const { password: _, ...userObj } = user.toObject();
+        emitAdminUserChanged("patient-created", user);
         return apiResponse(res, 201, "Tạo bệnh nhân thành công", {
             ...userObj,
             patientProfile,
@@ -344,6 +460,7 @@ export const createDoctor = async (req, res, next) => {
         });
 
         const { password: _, ...userObj } = user.toObject();
+        emitAdminUserChanged("doctor-created", user);
         return apiResponse(res, 201, "Tạo tài khoản bác sĩ thành công", userObj);
     } catch (error) {
         next(error);
@@ -371,6 +488,7 @@ export const toggleUserStatus = async (req, res, next) => {
         if (!user) return res.status(404).json({ success: false, message: "User not found" });
         user.isActive = !user.isActive;
         await user.save();
+        emitAdminUserChanged("status-toggled", user);
         return apiResponse(res, 200, "User status toggled", user);
     } catch (error) {
         next(error);
@@ -491,6 +609,7 @@ export const updatePatient = async (req, res, next) => {
             patientProfile = await Patient.findOne({ userId: req.params.id });
         }
 
+        emitAdminUserChanged("patient-updated", user);
         return apiResponse(res, 200, "Cập nhật bệnh nhân thành công", {
             ...user.toObject(),
             patientProfile,
@@ -518,6 +637,7 @@ export const deletePatient = async (req, res, next) => {
         await Patient.deleteOne({ userId: req.params.id });
         await User.findByIdAndDelete(req.params.id);
 
+        emitAdminUserChanged("patient-deleted", user);
         return apiResponse(res, 200, "Xóa bệnh nhân thành công", null);
     } catch (error) {
         next(error);

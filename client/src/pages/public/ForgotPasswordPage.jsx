@@ -1,7 +1,7 @@
 
 
 import { useState } from "react"
-import { Link } from "react-router-dom"
+import { Link, useSearchParams } from "react-router-dom"
 import { ArrowLeft, Mail, CheckCircle2, Loader2 } from "lucide-react"
 import { Button } from "../../components/ui/button"
 import { Input } from "../../components/ui/input"
@@ -10,7 +10,9 @@ import axiosInstance from "../../services/axiosInstance"
 import { toast } from "sonner"
 
 export default function ForgotPasswordPage() {
-    const [email, setEmail] = useState("")
+    const [searchParams] = useSearchParams()
+    const initialEmail = searchParams.get("email") || ""
+    const [email, setEmail] = useState(initialEmail)
     const [isLoading, setIsLoading] = useState(false)
     const [isSubmitted, setIsSubmitted] = useState(false)
     const [error, setError] = useState("")
@@ -41,7 +43,10 @@ export default function ForgotPasswordPage() {
             setIsSubmitted(true)
             toast.success("Đã gửi email hướng dẫn đặt lại mật khẩu")
         } catch (err) {
-            const errorMessage = err.response?.data?.message || err.message || "Có lỗi xảy ra, vui lòng thử lại"
+            const serverMessage = err.response?.data?.message || err.message || ""
+            const errorMessage = /gửi email|send email|mail|smtp|MAIL_USER|MAIL_PASS/i.test(serverMessage)
+                ? "Không thể gửi email đặt lại mật khẩu. Vui lòng liên hệ quản trị viên hoặc thử lại sau."
+                : serverMessage || "Có lỗi xảy ra, vui lòng thử lại"
             setError(errorMessage)
             toast.error(errorMessage)
         } finally {

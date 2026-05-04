@@ -1,6 +1,6 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
-import { register, login, forgotPassword, resetPassword, refresh, logout } from "./auth.controller.js";
+import { register, login, googleLogin, forgotPassword, resetPassword, refresh, logout } from "./auth.controller.js";
 import { optionalProtect } from "../../middlewares/authMiddleware.js";
 
 const router = express.Router();
@@ -13,6 +13,7 @@ const loginLimiter = rateLimit({
 
 router.post("/register", register);
 router.post("/login", loginLimiter, login);
+router.post("/google", loginLimiter, googleLogin);
 router.post("/refresh", refresh);
 router.post("/logout", optionalProtect, logout);
 router.post("/forgot-password", forgotPassword);

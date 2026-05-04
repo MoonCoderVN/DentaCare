@@ -9,8 +9,10 @@ import { Separator } from "@/components/ui/separator";
 import { Building2, Clock, Mail, Phone, MapPin, Bell, Shield, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import axiosInstance from "@/services/axiosInstance";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
 
 export default function AdminSettingsPage() {
+  const refreshKey = useRealtimeRefresh(["settings:changed"]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -63,7 +65,7 @@ export default function AdminSettingsPage() {
       }
     };
     fetchSettings();
-  }, []);
+  }, [refreshKey]);
 
   const handleSaveClinicSettings = async () => {
     setSaving(true);

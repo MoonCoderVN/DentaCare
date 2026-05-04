@@ -52,9 +52,11 @@ import {
   UserPlus,
   KeyRound,
 } from "lucide-react";
+import { AdminPageHeader, AdminStatCard, AdminToolbar, AdminSearchBox, AdminEmptyState, AdminLoadingState } from "@/components/admin/AdminUI";
 import axiosInstance from "@/services/axiosInstance";
 import { toast } from "sonner";
 import { usePageFocus } from "@/hooks/usePageFocus";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
 
 // ── Age helper ──────────────────────────────────────────────────
 function calcAge(dob) {
@@ -364,6 +366,7 @@ function DetailPatientDialog({ patient, open, onClose }) {
 
 // ── Main Page ────────────────────────────────────────────────────
 export default function AdminPatientsPage() {
+  const refreshKey = useRealtimeRefresh(["patient:changed", "user:changed", "appointment:changed"]);
   const [patients, setPatients]       = useState([]);
   const [loading, setLoading]         = useState(true);
   const [searchTerm, setSearchTerm]   = useState("");
@@ -386,7 +389,7 @@ export default function AdminPatientsPage() {
     }
   };
 
-  useEffect(() => { fetchPatients(); }, []);
+  useEffect(() => { fetchPatients(); }, [refreshKey]);
 
   // Refetch khi quay lại tab
   usePageFocus(useCallback(() => fetchPatients(), []));
@@ -401,6 +404,8 @@ export default function AdminPatientsPage() {
         p.phone?.includes(q)
     );
   }, [patients, searchTerm]);
+
+  const totalAppointments = patients.reduce((sum, patient) => sum + (patient.appointmentsCount || 0), 0);
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
@@ -427,12 +432,25 @@ export default function AdminPatientsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-foreground">Quản lý bệnh nhân</h1>
-        <p className="text-muted-foreground">Xem, chỉnh sửa và xóa hồ sơ bệnh nhân</p>
+      <AdminPageHeader
+        eyebrow="Hồ sơ khách hàng"
+        title="Bệnh nhân"
+        description="Tra cứu, cập nhật và quản lý hồ sơ bệnh nhân trong hệ thống."
+        action={(
+          <Button onClick={() => setCreateOpen(true)}>
+            <UserPlus className="mr-2 h-4 w-4" />
+            Thêm bệnh nhân
+          </Button>
+        )}
+      />
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <AdminStatCard title="Tổng bệnh nhân" value={patients.length} description="hồ sơ đang quản lý" icon={Users} color="text-primary" tone="bg-primary/10" />
+        <AdminStatCard title="Lượt khám" value={totalAppointments} description="tổng số lịch đã ghi nhận" icon={Calendar} color="text-green-600" tone="bg-green-50" />
+        <AdminStatCard title="Kết quả lọc" value={filtered.length} description="bệnh nhân đang hiển thị" icon={Search} color="text-blue-600" tone="bg-blue-50" />
       </div>
 
-      <Card>
+      <Card className="soft-card">
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
@@ -442,25 +460,18 @@ export default function AdminPatientsPage() {
               </CardTitle>
               <CardDescription>Tổng cộng {filtered.length} / {patients.length} bệnh nhân</CardDescription>
             </div>
-            <Button onClick={() => setCreateOpen(true)}>
-              <UserPlus className="mr-2 h-4 w-4" />
-              Thêm bệnh nhân
-            </Button>
           </div>
         </CardHeader>
         <CardContent>
-          {/* Search */}
-          <div className="mb-4 relative max-w-sm">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
+          <AdminToolbar className="mb-7">
+            <AdminSearchBox
               placeholder="Tìm theo tên, email, SĐT..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-10"
             />
-          </div>
+          </AdminToolbar>
 
-          <div className="rounded-md border">
+          <div className="hidden overflow-hidden rounded-xl border bg-card shadow-sm lg:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -557,6 +568,47 @@ export default function AdminPatientsPage() {
                 )}
               </TableBody>
             </Table>
+          </div>
+          <div className="grid gap-3 lg:hidden">
+            {filtered.length === 0 ? (
+              <AdminEmptyState
+                icon={Users}
+                title={searchTerm ? "Không tìm thấy bệnh nhân phù hợp" : "Chưa có bệnh nhân nào"}
+              />
+            ) : filtered.map((patient) => (
+              <div key={patient._id} className="admin-list-card">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
+                      <User className="h-4 w-4 text-primary" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-semibold">{patient.fullName}</p>
+                      <p className="truncate text-sm text-muted-foreground">{patient.email}</p>
+                    </div>
+                  </div>
+                  <Badge variant="outline">{genderLabel(patient.patientProfile?.gender)}</Badge>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+                  <div className="rounded-lg bg-muted/60 p-2">
+                    <p className="text-muted-foreground">Tuổi</p>
+                    <p className="font-medium">{calcAge(patient.patientProfile?.dateOfBirth)}</p>
+                  </div>
+                  <div className="rounded-lg bg-muted/60 p-2">
+                    <p className="text-muted-foreground">Lượt khám</p>
+                    <p className="font-medium">{patient.appointmentsCount || 0} lần</p>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm text-muted-foreground">{patient.phone || "Chưa cập nhật SĐT"}</span>
+                  <div className="flex gap-1">
+                    <Button variant="ghost" size="icon" onClick={() => setDetailPatient(patient)}><Eye className="h-4 w-4" /></Button>
+                    <Button variant="ghost" size="icon" onClick={() => setEditPatient(patient)}><Pencil className="h-4 w-4" /></Button>
+                    <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" onClick={() => setDeleteTarget(patient)}><Trash2 className="h-4 w-4" /></Button>
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
         </CardContent>
       </Card>

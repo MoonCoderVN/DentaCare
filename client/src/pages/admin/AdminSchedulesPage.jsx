@@ -39,10 +39,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, Plus, Pencil, Trash2, Clock, CalendarDays, Check, X, Filter, Users, LayoutGrid, ChevronLeft, ChevronRight, Calendar } from "lucide-react";
+import { AdminPageHeader, AdminStatCard, AdminToolbar, AdminSearchBox, AdminEmptyState, AdminLoadingState } from "@/components/admin/AdminUI";
 import axiosInstance from "@/services/axiosInstance";
 import { toast } from "sonner";
-import { getAvatarUrl } from "@/utils/getAvatarUrl";
 import { usePageFocus } from "@/hooks/usePageFocus";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
 
 const getMonday = (date) => {
   const d = new Date(date);
@@ -68,7 +69,18 @@ const formatWeekRange = (monday) => {
   return `Tuần ${start} – ${end}`;
 };
 
-const DAY_LABELS = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
+const DAY_LABELS_BY_VALUE = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
+const ORDERED_DAYS = [
+  { label: "Thứ 2", value: 1 },
+  { label: "Thứ 3", value: 2 },
+  { label: "Thứ 4", value: 3 },
+  { label: "Thứ 5", value: 4 },
+  { label: "Thứ 6", value: 5 },
+  { label: "Thứ 7", value: 6 },
+  { label: "Chủ nhật", value: 0 },
+];
+
+const getDayLabel = (dayOfWeek) => DAY_LABELS_BY_VALUE[Number(dayOfWeek)] || "Ngày";
 
 const defaultForm = {
   dayOfWeek: "",
@@ -78,6 +90,7 @@ const defaultForm = {
 };
 
 export default function AdminSchedulesPage() {
+  const refreshKey = useRealtimeRefresh(["schedule:changed", "doctor:changed"]);
   const [doctors, setDoctors] = useState([]);
   const [allSchedules, setAllSchedules] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -143,7 +156,7 @@ export default function AdminSchedulesPage() {
 
   useEffect(() => {
     fetchData();
-  }, [fetchData]);
+  }, [fetchData, refreshKey]);
 
   usePageFocus(fetchData);
 
@@ -279,18 +292,35 @@ export default function AdminSchedulesPage() {
   };
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">Ma trận lịch làm việc</h1>
-          <div className="flex items-center gap-2 mt-2">
-            <div className="flex items-center gap-1 bg-white p-1 border rounded-lg shadow-sm">
+    <div className="space-y-6">
+      <AdminPageHeader
+        eyebrow="Điều phối ca trực"
+        title="Lịch làm việc"
+        description="Phân ca bác sĩ theo tuần, theo dõi giờ làm và gán nhanh lịch trực."
+        action={(
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={fetchData}>
+              <Loader2 className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+              Làm mới
+            </Button>
+            <Button className="bg-primary hover:bg-primary/90 shadow-md" onClick={() => setShowBulkDialog(true)}>
+              <LayoutGrid className="h-4 w-4 mr-2" />
+              Gán lịch nhanh
+            </Button>
+          </div>
+        )}
+      />
+
+      <Card className="soft-card rounded-xl border bg-card shadow-sm">
+        <CardContent className="p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="flex w-full items-center gap-1 rounded-lg border bg-background p-1 shadow-sm sm:w-auto">
               <Button variant="ghost" size="icon" className="h-9 w-9" onClick={() => changeWeek(-1)}>
                 <ChevronLeft className="h-4 w-4" />
               </Button>
               
               <Select value={formatDate(selectedMonday)} onValueChange={(val) => setSelectedMonday(new Date(val))}>
-                <SelectTrigger className="w-[260px] h-9 border-none shadow-none focus:ring-0">
+                <SelectTrigger className="h-9 w-full border-none shadow-none focus:ring-0 sm:w-[260px]">
                   <Calendar className="h-4 w-4 mr-2 text-primary" />
                   <SelectValue placeholder="Chọn tuần làm việc" />
                 </SelectTrigger>
@@ -317,31 +347,21 @@ export default function AdminSchedulesPage() {
               Về tuần này
             </Button>
           </div>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={fetchData}>
-            <Loader2 className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-            Làm mới
-          </Button>
-          <Button className="bg-primary hover:bg-primary/90 shadow-md" onClick={() => setShowBulkDialog(true)}>
-            <LayoutGrid className="h-4 w-4 mr-2" />
-            Gán lịch nhanh
-          </Button>
-        </div>
-      </div>
+        </CardContent>
+      </Card>
 
-      <Card className="overflow-hidden border-none shadow-xl">
+      <Card className="soft-card overflow-hidden rounded-xl border bg-card shadow-sm">
         <CardContent className="p-0">
           <div className="overflow-x-auto">
-            <Table>
+            <Table className="min-w-[1180px]">
               <TableHeader className="bg-muted/50">
                 <TableRow>
-                  <TableHead className="w-[200px] font-bold text-gray-700 sticky left-0 bg-muted/50 z-10 border-r">
+                  <TableHead className="sticky left-0 z-20 w-[220px] border-r bg-muted/50 font-bold text-foreground">
                     Bác sĩ
                   </TableHead>
-                  {DAY_LABELS.map((day, idx) => (
-                    <TableHead key={idx} className="text-center font-bold text-gray-700 min-w-[140px]">
-                      {day}
+                  {ORDERED_DAYS.map((day) => (
+                    <TableHead key={day.value} className="min-w-[140px] text-center font-bold text-foreground">
+                      {day.label}
                     </TableHead>
                   ))}
                 </TableRow>
@@ -366,19 +386,19 @@ export default function AdminSchedulesPage() {
                   doctors.map((doc) => {
                     const userId = doc.userId?._id || doc.userId;
                     return (
-                      <TableRow key={doc._id} className="hover:bg-muted/30 transition-colors">
-                        <TableCell className="font-medium sticky left-0 bg-white z-10 border-r shadow-sm">
+                      <TableRow key={doc._id} className="transition-colors hover:bg-muted/30">
+                        <TableCell className="sticky left-0 z-10 border-r bg-card font-medium shadow-sm">
                           <div className="flex flex-col">
-                            <span className="text-gray-900">{doc.userId?.fullName || doc.name}</span>
+                            <span className="text-foreground">{doc.userId?.fullName || doc.name}</span>
                             <span className="text-xs text-muted-foreground truncate w-40">{doc.specialization}</span>
                           </div>
                         </TableCell>
-                        {[0, 1, 2, 3, 4, 5, 6].map((dayIdx) => {
+                        {ORDERED_DAYS.map(({ value: dayIdx }) => {
                           const sch = getScheduleFor(userId, dayIdx);
                           return (
-                            <TableCell key={dayIdx} className="p-2 border-r last:border-r-0">
+                            <TableCell key={dayIdx} className="border-r p-2 last:border-r-0">
                               {sch ? (
-                                <div className="group relative rounded-lg border bg-blue-50/50 p-2 text-center transition-all hover:border-blue-300 hover:shadow-sm">
+                                <div className="group relative flex min-h-16 flex-col items-center justify-center rounded-lg border bg-blue-50/60 p-2 text-center transition-all hover:border-blue-300 hover:shadow-sm">
                                   <p className="text-xs font-bold text-blue-700">{sch.startTime} – {sch.endTime}</p>
                                   <p className="text-[10px] text-blue-500 mt-1">{sch.maxSlots} slots</p>
                                   
@@ -394,7 +414,7 @@ export default function AdminSchedulesPage() {
                               ) : (
                                 <Button
                                   variant="ghost"
-                                  className="h-12 w-full border-dashed border-2 border-gray-100 hover:border-primary/30 hover:bg-primary/5 text-gray-300 hover:text-primary transition-all rounded-lg"
+                                  className="h-16 w-full rounded-lg border-2 border-dashed border-muted-foreground/15 text-muted-foreground/50 transition-all hover:border-primary/30 hover:bg-primary/5 hover:text-primary"
                                   onClick={() => openCreate(userId, dayIdx)}
                                 >
                                   <Plus className="h-4 w-4" />
@@ -464,14 +484,14 @@ export default function AdminSchedulesPage() {
                 <Button variant="link" size="sm" onClick={selectWeekdayDays}>Thứ 2 - Thứ 6</Button>
               </div>
               <div className="flex flex-wrap gap-3 p-3 border rounded-lg bg-muted/20">
-                {DAY_LABELS.map((label, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
+                {ORDERED_DAYS.map(({ label, value }) => (
+                  <div key={value} className="flex items-center gap-2">
                     <Checkbox 
-                      id={`bulk-day-${idx}`} 
-                      checked={bulkForm.days.includes(idx)}
-                      onCheckedChange={() => toggleBulkDay(idx)}
+                      id={`bulk-day-${value}`}
+                      checked={bulkForm.days.includes(value)}
+                      onCheckedChange={() => toggleBulkDay(value)}
                     />
-                    <label htmlFor={`bulk-day-${idx}`} className="text-sm cursor-pointer">
+                    <label htmlFor={`bulk-day-${value}`} className="text-sm cursor-pointer">
                       {label}
                     </label>
                   </div>
@@ -511,7 +531,7 @@ export default function AdminSchedulesPage() {
           <DialogHeader>
             <DialogTitle>{editTarget ? "Chỉnh sửa ca làm việc" : "Thêm ca làm việc mới"}</DialogTitle>
             <DialogDescription>
-              {form.weekStart ? `Tuần ${form.weekStart} - ` : ''}{DAY_LABELS[form.dayOfWeek]} – {doctors.find(d => (d.userId?._id || d.userId) === form.doctorId)?.userId?.fullName || 'Bác sĩ'}
+              {form.weekStart ? `Tuần ${form.weekStart} - ` : ''}{getDayLabel(form.dayOfWeek)} – {doctors.find(d => (d.userId?._id || d.userId) === form.doctorId)?.userId?.fullName || 'Bác sĩ'}
             </DialogDescription>
           </DialogHeader>
 

@@ -1,0 +1,1 @@
+document.querySelectorAll('[data-tab]').forEach(t=>t.addEventListener('click',()=>{const g=t.closest('[data-tabs]');g?.querySelectorAll('[data-tab]').forEach(x=>x.classList.remove('active'));t.classList.add('active')}));

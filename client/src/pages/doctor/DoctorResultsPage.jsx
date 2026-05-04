@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { useSearchParams, useNavigate } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,9 +24,12 @@ import {
   CheckCircle,
   ClipboardList,
   Pencil,
+  Trash2,
 } from "lucide-react";
 import axiosInstance from "@/services/axiosInstance";
 import { usePageFocus } from "@/hooks/usePageFocus";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
+import { isAppointmentOverdue } from "@/utils/appointmentStatus";
 
 // ── Status badge helper ──────────────────────────────────────────
 const STATUS_MAP = {
@@ -38,7 +41,15 @@ const STATUS_MAP = {
   cancelled:   { label: "Đã hủy",       cls: "bg-red-50 text-red-700 border-red-200" },
 };
 
-function StatusBadge({ status }) {
+function StatusBadge({ status, appointment }) {
+  if (appointment && isAppointmentOverdue(appointment)) {
+    return (
+      <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-200">
+        Quá hạn
+      </Badge>
+    );
+  }
+
   const s = STATUS_MAP[status] || { label: status, cls: "" };
   return <Badge variant="outline" className={s.cls}>{s.label}</Badge>;
 }
@@ -214,12 +225,15 @@ function ResultDialog({ appointment, open, onClose, onSaved }) {
 
 // ── Main Page ────────────────────────────────────────────────────
 export default function DoctorResultsPage() {
+  const refreshKey = useRealtimeRefresh(["appointment:changed", "exam-result:changed"]);
   const [searchParams, setSearchParams] = useSearchParams();
   const [appointments, setAppointments] = useState([]);
+  const [overdueAppointmentsCount, setOverdueAppointmentsCount] = useState(0);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [openDialogId, setOpenDialogId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
   
   // Initialize tab from URL or default to pending
   const initialTab = searchParams.get("tab") || "pending";
@@ -256,7 +270,8 @@ export default function DoctorResultsPage() {
       const active = all.filter(a =>
         ["pending", "confirmed", "rescheduled", "in_progress"].includes(a.status)
       );
-      setAppointments(active);
+      setOverdueAppointmentsCount(active.filter((item) => isAppointmentOverdue(item)).length);
+      setAppointments(active.filter((item) => !isAppointmentOverdue(item)));
     } catch (err) {
       console.error(err);
       toast.error("Không thể tải danh sách lịch hẹn");
@@ -281,7 +296,7 @@ export default function DoctorResultsPage() {
   useEffect(() => {
     fetchAppointments();
     fetchHistory();
-  }, [fetchAppointments, fetchHistory]);
+  }, [fetchAppointments, fetchHistory, refreshKey]);
 
   // Refetch khi quay lại tab
   usePageFocus(useCallback(() => {
@@ -296,6 +311,32 @@ export default function DoctorResultsPage() {
     handleTabChange("history");
   };
 
+  const handleDeleteResult = async (appointment) => {
+    if (!appointment?._id) return;
+    const confirmed = window.confirm("Bạn có chắc muốn xoá kết quả khám này? Lịch hẹn sẽ quay lại trạng thái Đang khám để nhập lại kết quả.");
+    if (!confirmed) return;
+
+    setDeletingId(appointment._id);
+    try {
+      const resultRes = await axiosInstance.get(`/exam-results/appointment/${appointment._id}`);
+      const resultId = resultRes.data.data?._id;
+      if (!resultId) {
+        toast.error("Không tìm thấy kết quả khám để xoá");
+        return;
+      }
+      await axiosInstance.delete(`/exam-results/${resultId}`);
+      toast.success("Đã xoá kết quả khám");
+      if (openDialogId === appointment._id) setOpenDialogId(null);
+      fetchAppointments();
+      fetchHistory();
+      handleTabChange("pending");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Xoá kết quả khám thất bại");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex h-[50vh] items-center justify-center">
@@ -306,15 +347,50 @@ export default function DoctorResultsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Kết quả khám bệnh</h1>
-        <p className="text-muted-foreground">
-          Nhập chẩn đoán, kết quả điều trị và ghi chú cho từng lịch hẹn
-        </p>
+      <div className="page-heading">
+        <div>
+          <p className="text-sm font-medium text-primary">Hồ sơ điều trị</p>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Kết quả khám bệnh</h1>
+          <p className="mt-1 text-muted-foreground">
+            Nhập chẩn đoán, phương pháp điều trị, đơn thuốc và lịch tái khám cho từng lịch hẹn.
+          </p>
+        </div>
       </div>
 
-      <Tabs value={activeTab} onValueChange={handleTabChange}>
-        <TabsList>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card className="stat-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Chờ nhập</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-primary">{appointments.length}</div>
+            <p className="mt-1 text-xs text-muted-foreground">lịch cần cập nhật kết quả</p>
+          </CardContent>
+        </Card>
+        <Card className="stat-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Đã hoàn thành</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-green-600">{history.length}</div>
+            <p className="mt-1 text-xs text-muted-foreground">lịch đã hoàn tất</p>
+          </CardContent>
+        </Card>
+        <Card className="stat-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Quá hạn</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-orange-600">
+              {overdueAppointmentsCount}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">cần kiểm tra lại</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
+        <TabsList className="grid w-full grid-cols-2 sm:w-auto">
           <TabsTrigger value="pending" className="gap-2">
             <ClipboardList className="h-4 w-4" />
             Chờ nhập kết quả
@@ -336,14 +412,14 @@ export default function DoctorResultsPage() {
         </TabsList>
 
         {/* ── Tab: Chờ nhập kết quả ── */}
-        <TabsContent value="pending" className="mt-4">
+        <TabsContent value="pending" className="mt-0">
           {appointments.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center justify-center py-12">
                 <ClipboardList className="h-12 w-12 text-muted-foreground mb-4" />
                 <p className="text-lg font-medium">Không có lịch hẹn cần xử lý</p>
                 <p className="text-muted-foreground text-sm mt-1">
-                  Các lịch hẹn đang chờ hoặc đã xác nhận sẽ xuất hiện ở đây
+                  Chỉ hiển thị lịch chưa quá hạn cần nhập kết quả khám
                 </p>
               </CardContent>
             </Card>
@@ -358,7 +434,7 @@ export default function DoctorResultsPage() {
                 const apptTime = appt.startTime || appt.timeSlot || "";
 
                 return (
-                  <Card key={appt._id}>
+                  <Card key={appt._id} className="soft-card">
                     <CardHeader>
                       <div className="flex items-start justify-between">
                         <div>
@@ -368,7 +444,7 @@ export default function DoctorResultsPage() {
                           </CardTitle>
                           <CardDescription>{serviceName}</CardDescription>
                         </div>
-                        <StatusBadge status={appt.status} />
+                        <StatusBadge status={appt.status} appointment={appt} />
                       </div>
                     </CardHeader>
                     <CardContent>
@@ -398,7 +474,7 @@ export default function DoctorResultsPage() {
 
                       <Button onClick={() => setOpenDialogId(appt._id)}>
                         <Pencil className="mr-2 h-4 w-4" />
-                        Nhập / cập nhật kết quả
+                        Nhập kết quả
                       </Button>
 
                       {/* Dialog per appointment — tránh state collision */}
@@ -417,7 +493,7 @@ export default function DoctorResultsPage() {
         </TabsContent>
 
         {/* ── Tab: Đã hoàn thành ── */}
-        <TabsContent value="history" className="mt-4">
+        <TabsContent value="history" className="mt-0">
           {loadingHistory ? (
             <div className="flex justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -439,7 +515,7 @@ export default function DoctorResultsPage() {
                 const apptDate = appt.appointmentDate || appt.date;
 
                 return (
-                  <Card key={appt._id} className="opacity-90">
+                  <Card key={appt._id} className="soft-card opacity-95">
                     <CardHeader>
                       <div className="flex items-start justify-between">
                         <div>
@@ -469,15 +545,30 @@ export default function DoctorResultsPage() {
                         </div>
                       )}
 
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mt-3"
-                        onClick={() => setOpenDialogId(appt._id)}
-                      >
-                        <Pencil className="mr-2 h-3 w-3" />
-                        Xem / chỉnh sửa kết quả
-                      </Button>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setOpenDialogId(appt._id)}
+                        >
+                          <Pencil className="mr-2 h-3 w-3" />
+                          Sửa
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                          onClick={() => handleDeleteResult(appt)}
+                          disabled={deletingId === appt._id}
+                        >
+                          {deletingId === appt._id ? (
+                            <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                          ) : (
+                            <Trash2 className="mr-2 h-3 w-3" />
+                          )}
+                          Xoá
+                        </Button>
+                      </div>
 
                       <ResultDialog
                         appointment={appt}

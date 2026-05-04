@@ -1,7 +1,7 @@
 import express from "express";
 import multer from "multer";
 import path from "path";
-import { getKnowledge, createKnowledge, updateKnowledge, deleteKnowledge } from "./knowledge.controller.js";
+import { getKnowledge, createKnowledge, updateKnowledge, deleteKnowledge, testKnowledgeQuery } from "./knowledge.controller.js";
 import { uploadDocument, getDocuments, deleteDocument } from "./documentUpload.controller.js";
 import { protect } from "../../middlewares/authMiddleware.js";
 import { authorize } from "../../middlewares/roleMiddleware.js";
@@ -51,6 +51,7 @@ router.post("/documents/upload", upload.single("file"), uploadDocument);
 router.delete("/documents/:id", deleteDocument);
 
 // Knowledge CRUD (manual entries)
+router.post("/test-query", testKnowledgeQuery);
 router.get("/", getKnowledge);
 router.post("/", createKnowledge);
 router.put("/:id", updateKnowledge);

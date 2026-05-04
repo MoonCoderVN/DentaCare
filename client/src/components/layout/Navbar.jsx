@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { useAuth } from "../../context/AuthContext";
-import { getAvatarUrl } from "../../utils/getAvatarUrl";
+import UserAvatar from "../common/UserAvatar";
 
 const navItems = [
   { label: "Dịch vụ", hash: "services" },
@@ -101,10 +101,13 @@ const Navbar = () => {
                 variant="ghost"
                 className="flex max-w-52 items-center gap-2 px-2 text-slate-700 transition-all duration-300 hover:-translate-y-0.5 hover:text-primary hover:shadow-sm focus-visible:ring-primary motion-reduce:transform-none motion-reduce:transition-none"
               >
-                <img
-                  src={getAvatarUrl(user.avatar, user.email)}
-                  alt={user.fullName}
-                  className="h-8 w-8 rounded-full object-cover"
+                <UserAvatar
+                  avatar={user.avatar}
+                  name={user.fullName}
+                  email={user.email}
+                  cacheKey={user.updatedAt}
+                  size="xs"
+                  className="ring-0"
                 />
                 <span className="truncate">{user.fullName}</span>
               </Button>

@@ -1,0 +1,68 @@
+@startuml
+title DentaCare - Sơ đồ hoạt động quản lý lịch hẹn
+
+skinparam shadowing false
+skinparam activity {
+  BackgroundColor #F8FAFC
+  BorderColor #338B9C
+  ArrowColor #338B9C
+}
+
+start
+:Người dùng mở danh sách lịch hẹn;
+:Hệ thống tải Appointment theo quyền;
+
+if (Vai trò là bệnh nhân?) then (Có)
+  :Xem lịch hẹn của chính mình;
+  if (Muốn đổi/hủy lịch?) then (Có)
+    :Kiểm tra trạng thái lịch;
+    if (Lịch đã hoàn thành, đã hủy hoặc quá hạn?) then (Có)
+      :Ẩn/khóa thao tác đổi hủy;
+      :Hiển thị lý do không thể thao tác;
+    else (Không)
+      :Kiểm tra còn trước giờ hẹn tối thiểu 2 tiếng;
+      if (Đủ điều kiện?) then (Có)
+        if (Chọn đổi lịch?) then (Đổi lịch)
+          :Chọn ngày và khung giờ mới;
+          :Cập nhật lịch status = rescheduled;
+          :Gửi thông báo cho bác sĩ/admin;
+        else (Hủy lịch)
+          :Nhập lý do hủy;
+          :Cập nhật lịch status = cancelled;
+          :Gửi thông báo hủy lịch;
+        endif
+      else (Không)
+        :Thông báo không thể đổi/hủy sát giờ hẹn;
+      endif
+    endif
+  endif
+else (Không)
+  :Admin/Bác sĩ xem lịch theo quyền;
+  if (Lịch pending hoặc rescheduled?) then (Có)
+    :Xác nhận lịch;
+    :Cập nhật status = confirmed;
+    :Gửi thông báo xác nhận;
+  endif
+
+  if (Bệnh nhân đến khám?) then (Có)
+    :Check-in;
+    :Cập nhật status = in_progress;
+  endif
+
+  if (Bác sĩ hoàn tất khám?) then (Có)
+    :Nhập kết quả khám;
+    :Tạo/cập nhật ExamResult;
+    :Cập nhật Appointment = completed;
+    :Gửi kết quả khám và thông báo;
+  endif
+
+  if (Admin/Bác sĩ hủy lịch?) then (Có)
+    :Nhập lý do hủy;
+    :Cập nhật status = cancelled;
+    :Gửi thông báo hủy;
+  endif
+endif
+
+:Realtime event appointment:changed làm các màn hình liên quan refetch;
+stop
+@enduml

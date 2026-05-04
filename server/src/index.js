@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
+import http from "http";
 
 // Load env TRƯỚC KHI làm bất cứ điều gì
 dotenv.config();
@@ -27,14 +28,18 @@ import notificationRoutes from "./modules/notification/notification.route.js";
 import adminRoutes from "./modules/admin/admin.route.js";
 import chatRoutes from "./modules/chat/chat.route.js";
 import knowledgeRoutes from "./modules/chat/knowledge.route.js";
+import { getPublicSettings } from "./modules/admin/settings.controller.js";
+import { configureSocket } from "./realtime/socket.js";
 
 const app = express();
+const server = http.createServer(app);
 ensureUploadDirs();
 
 // Kết nối DB rồi seed admin
 connectDB().then(() => seedAdmin());
 
 const allowedOrigins = [process.env.CLIENT_URL, "http://localhost:5173", "http://localhost:5174"];
+configureSocket(server, allowedOrigins);
 app.use(cors({
   origin: function (origin, callback) {
     if (!origin || allowedOrigins.includes(origin)) {
@@ -64,6 +69,7 @@ app.use("/api/schedules", scheduleRoutes);
 app.use("/api/exam-results", examResultRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/admin", adminRoutes);
+app.get("/api/settings/public", getPublicSettings);
 app.use("/api/chat", chatRoutes);
 app.use("/api/knowledge", knowledgeRoutes);
 
@@ -73,4 +79,4 @@ app.use(notFound);
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+server.listen(PORT, () => console.log(`Server running on port ${PORT}`));

@@ -9,7 +9,11 @@ const hiddenRoutes = new Set([
 export default function RouteAwareChatbot() {
   const { pathname } = useLocation();
 
-  if (hiddenRoutes.has(pathname)) {
+  if (
+    hiddenRoutes.has(pathname) ||
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/doctor")
+  ) {
     return null;
   }
 

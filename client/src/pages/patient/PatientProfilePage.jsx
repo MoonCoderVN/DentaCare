@@ -6,15 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Mail, Phone, MapPin, Calendar, Loader2 } from "lucide-react";
+import { Mail, Phone, MapPin, Calendar, Loader2, HeartPulse, UserRound, Save } from "lucide-react";
 import axiosInstance from "@/services/axiosInstance";
 
 export default function PatientProfilePage() {
@@ -34,7 +28,6 @@ export default function PatientProfilePage() {
   useEffect(() => {
     const fetchProfile = async () => {
       try {
-        // Tách thành 2 calls: user info + patient profile
         const [userRes, patientRes] = await Promise.allSettled([
           axiosInstance.get("/users/me"),
           axiosInstance.get("/patients/profile"),
@@ -46,20 +39,15 @@ export default function PatientProfilePage() {
         setFormData({
           name: userData.fullName || "",
           phone: userData.phone || "",
-          dateOfBirth: patientData.dateOfBirth
-            ? new Date(patientData.dateOfBirth).toISOString().split("T")[0]
-            : "",
+          dateOfBirth: patientData.dateOfBirth ? new Date(patientData.dateOfBirth).toISOString().split("T")[0] : "",
           gender: patientData.gender || "",
           address: patientData.address || "",
-          medicalHistory: Array.isArray(patientData.medicalHistory)
-            ? patientData.medicalHistory.join(", ")
-            : "",
-          allergies: Array.isArray(patientData.allergies)
-            ? patientData.allergies.join(", ")
-            : "",
+          medicalHistory: Array.isArray(patientData.medicalHistory) ? patientData.medicalHistory.join(", ") : "",
+          allergies: Array.isArray(patientData.allergies) ? patientData.allergies.join(", ") : "",
         });
       } catch (error) {
         console.error("Failed to fetch profile:", error);
+        toast.error("Không thể tải hồ sơ cá nhân");
       } finally {
         setLoading(false);
       }
@@ -67,13 +55,14 @@ export default function PatientProfilePage() {
     fetchProfile();
   }, []);
 
+  const updateField = (field, value) => setFormData((prev) => ({ ...prev, [field]: value }));
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
     let hasError = false;
 
     try {
-      // Call 1: update user info
       await axiosInstance.put("/users/profile", {
         fullName: formData.name,
         phone: formData.phone,
@@ -84,19 +73,12 @@ export default function PatientProfilePage() {
     }
 
     try {
-      // Call 2: update patient profile
       await axiosInstance.put("/patients/profile", {
         dateOfBirth: formData.dateOfBirth || undefined,
         gender: formData.gender || undefined,
         address: formData.address,
-        medicalHistory: formData.medicalHistory
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
-        allergies: formData.allergies
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
+        medicalHistory: formData.medicalHistory.split(",").map((item) => item.trim()).filter(Boolean),
+        allergies: formData.allergies.split(",").map((item) => item.trim()).filter(Boolean),
       });
     } catch (error) {
       hasError = true;
@@ -106,12 +88,13 @@ export default function PatientProfilePage() {
     if (hasError) {
       toast.error("Cập nhật thất bại, vui lòng thử lại");
     } else {
-      toast.success("Cập nhật hồ sơ thành công!");
-      // Sync lại user trong AuthContext để header/avatar cập nhật ngay
+      toast.success("Cập nhật hồ sơ thành công");
       try {
         const freshUser = await axiosInstance.get("/users/me");
         setUser(freshUser.data.data);
-      } catch { /* ignore */ }
+      } catch {
+        // Ignore context refresh failure; saved data still persists.
+      }
     }
     setSaving(false);
   };
@@ -126,160 +109,139 @@ export default function PatientProfilePage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Hồ sơ cá nhân</h1>
-        <p className="text-muted-foreground">
-          Quản lý thông tin cá nhân và lịch sử y tế
-        </p>
+      <div className="page-heading">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-primary">Hồ sơ cá nhân</p>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Thông tin của tôi</h1>
+          <p className="mt-1 text-muted-foreground">
+            Cập nhật thông tin liên hệ và dữ liệu y tế để phòng khám hỗ trợ bạn tốt hơn.
+          </p>
+        </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Profile Card */}
-        <Card className="lg:col-span-1">
-          <CardHeader className="text-center">
-            <div className="mx-auto mb-4 flex flex-col items-center gap-2">
-              <AvatarUpload size="lg" />
-              <p className="text-xs text-muted-foreground">Nhấn vào ảnh để thay đổi</p>
+      <div className="grid gap-6 xl:grid-cols-[340px_1fr]">
+        <Card className="soft-card h-fit xl:sticky xl:top-6">
+          <CardHeader className="items-center text-center">
+            <AvatarUpload size="lg" />
+            <div>
+              <CardTitle className="mt-3">{user?.fullName || formData.name}</CardTitle>
+              <CardDescription>{user?.email}</CardDescription>
             </div>
-            <CardTitle>{user?.fullName}</CardTitle>
-            <CardDescription>{user?.email}</CardDescription>
           </CardHeader>
-          <CardContent>
-            <div className="space-y-3 text-sm">
-              <div className="flex items-center gap-3">
-                <Mail className="h-4 w-4 text-muted-foreground" />
-                <span>{user?.email}</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <Phone className="h-4 w-4 text-muted-foreground" />
-                <span>{formData.phone || "Chưa cập nhật"}</span>
-              </div>
-              {formData.address && (
-                <div className="flex items-center gap-3">
-                  <MapPin className="h-4 w-4 text-muted-foreground" />
-                  <span>{formData.address}</span>
-                </div>
-              )}
-              {formData.dateOfBirth && (
-                <div className="flex items-center gap-3">
-                  <Calendar className="h-4 w-4 text-muted-foreground" />
-                  <span>{new Date(formData.dateOfBirth).toLocaleDateString("vi-VN")}</span>
-                </div>
-              )}
-            </div>
+          <CardContent className="space-y-3 text-sm">
+            <ProfileLine icon={Mail} label={user?.email || "Chưa cập nhật"} />
+            <ProfileLine icon={Phone} label={formData.phone || "Chưa cập nhật số điện thoại"} />
+            <ProfileLine icon={MapPin} label={formData.address || "Chưa cập nhật địa chỉ"} />
+            <ProfileLine
+              icon={Calendar}
+              label={formData.dateOfBirth ? new Date(formData.dateOfBirth).toLocaleDateString("vi-VN") : "Chưa cập nhật ngày sinh"}
+            />
           </CardContent>
         </Card>
 
-        {/* Edit Form */}
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Chỉnh sửa thông tin</CardTitle>
-            <CardDescription>
-              Cập nhật thông tin cá nhân và lịch sử y tế
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="name">Họ và tên</Label>
-                  <Input
-                    id="name"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder="Nguyễn Văn A"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="phone">Số điện thoại</Label>
-                  <Input
-                    id="phone"
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    placeholder="0901234567"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="dateOfBirth">Ngày sinh</Label>
-                  <Input
-                    id="dateOfBirth"
-                    type="date"
-                    value={formData.dateOfBirth}
-                    onChange={(e) =>
-                      setFormData({ ...formData, dateOfBirth: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="gender">Giới tính</Label>
-                  <Select
-                    value={formData.gender}
-                    onValueChange={(value) =>
-                      setFormData({ ...formData, gender: value })
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Chọn giới tính" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="male">Nam</SelectItem>
-                      <SelectItem value="female">Nữ</SelectItem>
-                      <SelectItem value="other">Khác</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div className="space-y-2">
+        <form onSubmit={handleSubmit} className="space-y-6">
+          <Card className="soft-card">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <UserRound className="h-5 w-5 text-primary" />
+                Thông tin cá nhân
+              </CardTitle>
+              <CardDescription>Dùng cho liên hệ và xác nhận lịch hẹn.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2">
+              <Field label="Họ và tên" htmlFor="name">
+                <Input id="name" value={formData.name} onChange={(e) => updateField("name", e.target.value)} placeholder="Nguyễn Văn A" />
+              </Field>
+              <Field label="Số điện thoại" htmlFor="phone">
+                <Input id="phone" value={formData.phone} onChange={(e) => updateField("phone", e.target.value)} placeholder="0901234567" />
+              </Field>
+              <Field label="Ngày sinh" htmlFor="dateOfBirth">
+                <Input id="dateOfBirth" type="date" value={formData.dateOfBirth} onChange={(e) => updateField("dateOfBirth", e.target.value)} />
+              </Field>
+              <Field label="Giới tính" htmlFor="gender">
+                <Select value={formData.gender} onValueChange={(value) => updateField("gender", value)}>
+                  <SelectTrigger id="gender">
+                    <SelectValue placeholder="Chọn giới tính" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="male">Nam</SelectItem>
+                    <SelectItem value="female">Nữ</SelectItem>
+                    <SelectItem value="other">Khác</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <div className="space-y-2 sm:col-span-2">
                 <Label htmlFor="address">Địa chỉ</Label>
-                <Input
-                  id="address"
-                  value={formData.address}
-                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  placeholder="123 Nguyễn Huệ, Quận 1, TP.HCM"
-                />
+                <Input id="address" value={formData.address} onChange={(e) => updateField("address", e.target.value)} placeholder="123 Nguyễn Huệ, Quận 1, TP.HCM" />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="medicalHistory">
-                  Tiền sử bệnh (cách nhau bằng dấu phẩy)
-                </Label>
+            </CardContent>
+          </Card>
+
+          <Card className="soft-card">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <HeartPulse className="h-5 w-5 text-primary" />
+                Thông tin y tế
+              </CardTitle>
+              <CardDescription>Thông tin này giúp bác sĩ chuẩn bị tốt hơn trước khi khám.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Field label="Tiền sử bệnh" htmlFor="medicalHistory" hint="Nhập nhiều mục, cách nhau bằng dấu phẩy.">
                 <Textarea
                   id="medicalHistory"
                   value={formData.medicalHistory}
-                  onChange={(e) =>
-                    setFormData({ ...formData, medicalHistory: e.target.value })
-                  }
-                  placeholder="Vd: Tiểu đường, Huyết áp cao"
-                  rows={2}
+                  onChange={(e) => updateField("medicalHistory", e.target.value)}
+                  placeholder="Ví dụ: Tiểu đường, huyết áp cao"
+                  rows={3}
                 />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="allergies">
-                  Dị ứng (cách nhau bằng dấu phẩy)
-                </Label>
+              </Field>
+              <Field label="Dị ứng" htmlFor="allergies" hint="Ví dụ dị ứng thuốc, thức ăn hoặc vật liệu nha khoa.">
                 <Textarea
                   id="allergies"
                   value={formData.allergies}
-                  onChange={(e) =>
-                    setFormData({ ...formData, allergies: e.target.value })
-                  }
-                  placeholder="Vd: Penicillin, Aspirin"
-                  rows={2}
+                  onChange={(e) => updateField("allergies", e.target.value)}
+                  placeholder="Ví dụ: Penicillin, Aspirin"
+                  rows={3}
                 />
+              </Field>
+              <div className="flex justify-end border-t pt-4">
+                <Button type="submit" disabled={saving}>
+                  {saving ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Đang lưu...
+                    </>
+                  ) : (
+                    <>
+                      <Save className="mr-2 h-4 w-4" />
+                      Lưu thay đổi
+                    </>
+                  )}
+                </Button>
               </div>
-              <Button type="submit" disabled={saving}>
-                {saving ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Đang lưu...
-                  </>
-                ) : (
-                  "Lưu thay đổi"
-                )}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </form>
       </div>
+    </div>
+  );
+}
+
+function Field({ label, htmlFor, hint, children }) {
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={htmlFor}>{label}</Label>
+      {children}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+function ProfileLine({ icon: Icon, label }) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border bg-muted/30 p-3">
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+      <span className="min-w-0 break-words">{label}</span>
     </div>
   );
 }

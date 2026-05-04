@@ -16,9 +16,11 @@ import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Search, Users, Loader2, ShieldCheck, Stethoscope, User, Plus } from "lucide-react";
+import { Search, Users, Loader2, ShieldCheck, Stethoscope, User, Plus, Lock, UserCheck } from "lucide-react";
+import { AdminPageHeader, AdminStatCard, AdminToolbar, AdminSearchBox, AdminEmptyState, AdminLoadingState } from "@/components/admin/AdminUI";
 import axiosInstance from "@/services/axiosInstance";
 import { useAuth } from "@/context/AuthContext";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
 
 const ROLE_CONFIG = {
   admin:   { label: "Admin",     className: "bg-red-50 text-red-700 border-red-200",     icon: ShieldCheck },
@@ -33,6 +35,7 @@ const EMPTY_DOCTOR_FORM = {
 
 export default function AdminUsersPage() {
   const { user: currentUser } = useAuth();
+  const refreshKey = useRealtimeRefresh(["user:changed", "doctor:changed", "patient:changed"]);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [togglingId, setTogglingId] = useState(null);
@@ -59,7 +62,7 @@ export default function AdminUsersPage() {
 
   useEffect(() => {
     fetchUsers();
-  }, []);
+  }, [refreshKey]);
 
   const handleToggle = async (userId, currentStatus) => {
     if (userId === currentUser?._id) {
@@ -117,48 +120,31 @@ export default function AdminUsersPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Quản lý người dùng</h1>
-          <p className="text-muted-foreground">
-            Tất cả tài khoản trong hệ thống — {counts.total} người dùng
-          </p>
-        </div>
-        <Button onClick={() => { setDoctorForm(EMPTY_DOCTOR_FORM); setShowCreateDoctor(true); }}>
-          <Plus className="mr-2 h-4 w-4" />
-          Tạo tài khoản bác sĩ
-        </Button>
+      <AdminPageHeader
+        eyebrow="Quản trị tài khoản"
+        title="Người dùng"
+        description={`Tất cả tài khoản trong hệ thống - ${counts.total} người dùng`}
+        action={(
+          <Button onClick={() => { setDoctorForm(EMPTY_DOCTOR_FORM); setShowCreateDoctor(true); }}>
+            <Plus className="mr-2 h-4 w-4" />
+            Tạo tài khoản bác sĩ
+          </Button>
+        )}
+      />
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <AdminStatCard title="Admin" value={counts.admin} icon={ShieldCheck} color="text-red-600" tone="bg-red-50" />
+        <AdminStatCard title="Bác sĩ" value={counts.doctor} icon={Stethoscope} color="text-blue-600" tone="bg-blue-50" />
+        <AdminStatCard title="Bệnh nhân" value={counts.patient} icon={Users} color="text-green-600" tone="bg-green-50" />
+        <AdminStatCard title="Bị khóa" value={counts.locked} icon={Lock} color="text-orange-600" tone="bg-orange-50" />
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {[
-          { label: "Admin",      value: counts.admin,   color: "text-red-600" },
-          { label: "Bác sĩ",    value: counts.doctor,  color: "text-blue-600" },
-          { label: "Bệnh nhân", value: counts.patient, color: "text-green-600" },
-          { label: "Bị khóa",   value: counts.locked,  color: "text-orange-600" },
-        ].map((stat) => (
-          <Card key={stat.label}>
-            <CardContent className="pt-4 pb-3">
-              <p className={`text-2xl font-bold ${stat.color}`}>{stat.value}</p>
-              <p className="text-sm text-muted-foreground">{stat.label}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      {/* Filters */}
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Tìm kiếm theo tên hoặc email..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
-          />
-        </div>
+      <AdminToolbar className="mb-7">
+        <AdminSearchBox
+          placeholder="Tìm kiếm theo tên hoặc email..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
         <Select value={roleFilter} onValueChange={setRoleFilter}>
           <SelectTrigger className="w-44">
             <SelectValue placeholder="Vai trò" />
@@ -170,10 +156,10 @@ export default function AdminUsersPage() {
             <SelectItem value="patient">Bệnh nhân</SelectItem>
           </SelectContent>
         </Select>
-      </div>
+      </AdminToolbar>
 
       {/* Table */}
-      <Card>
+      <Card className="soft-card overflow-hidden rounded-xl border bg-card shadow-sm">
         <CardContent className="p-0">
           {loading ? (
             <div className="flex justify-center py-16">
@@ -185,7 +171,9 @@ export default function AdminUsersPage() {
               <p className="text-lg font-medium">Không tìm thấy người dùng nào</p>
             </div>
           ) : (
-            <Table>
+            <>
+            <div className="hidden overflow-hidden md:block">
+              <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Họ tên</TableHead>
@@ -200,20 +188,20 @@ export default function AdminUsersPage() {
                   const roleConf = ROLE_CONFIG[u.role] || ROLE_CONFIG.patient;
                   const isSelf = u._id === currentUser?._id;
                   return (
-                    <TableRow key={u._id}>
-                      <TableCell className="font-medium">
+                    <TableRow key={u._id} className="hover:bg-muted/40">
+                      <TableCell className="py-4 font-medium">
                         {u.fullName || "—"}
                         {isSelf && (
                           <span className="ml-2 text-xs text-muted-foreground">(bạn)</span>
                         )}
                       </TableCell>
-                      <TableCell className="text-muted-foreground">{u.email}</TableCell>
-                      <TableCell>
+                      <TableCell className="py-4 text-muted-foreground">{u.email}</TableCell>
+                      <TableCell className="py-4">
                         <Badge variant="outline" className={roleConf.className}>
                           {roleConf.label}
                         </Badge>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="py-4">
                         <Badge
                           variant="outline"
                           className={
@@ -225,7 +213,7 @@ export default function AdminUsersPage() {
                           {u.isActive ? "Hoạt động" : "Bị khóa"}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="py-4 text-right">
                         <Button
                           variant={u.isActive ? "outline" : "default"}
                           size="sm"
@@ -245,7 +233,34 @@ export default function AdminUsersPage() {
                   );
                 })}
               </TableBody>
-            </Table>
+              </Table>
+            </div>
+            <div className="grid gap-3 p-4 md:hidden">
+              {filtered.map((u) => {
+                const roleConf = ROLE_CONFIG[u.role] || ROLE_CONFIG.patient;
+                const isSelf = u._id === currentUser?._id;
+                return (
+                  <div key={u._id} className="admin-list-card rounded-xl border bg-card p-4 shadow-sm">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold">{u.fullName || "Chưa cập nhật"}</p>
+                        <p className="truncate text-sm text-muted-foreground">{u.email}</p>
+                      </div>
+                      <Badge variant="outline" className={roleConf.className}>{roleConf.label}</Badge>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-3">
+                      <Badge variant="outline" className={u.isActive ? "bg-green-50 text-green-700 border-green-200" : "bg-gray-100 text-gray-500 border-gray-200"}>
+                        {u.isActive ? "Hoạt động" : "Bị khóa"}
+                      </Badge>
+                      <Button variant={u.isActive ? "outline" : "default"} size="sm" disabled={isSelf || togglingId === u._id} onClick={() => handleToggle(u._id, u.isActive)}>
+                        {togglingId === u._id ? <Loader2 className="h-3 w-3 animate-spin" /> : u.isActive ? "Khóa" : "Mở khóa"}
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            </>
           )}
         </CardContent>
       </Card>

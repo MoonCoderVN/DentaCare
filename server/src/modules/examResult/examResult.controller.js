@@ -6,6 +6,7 @@ import apiResponse from "../../utils/apiResponse.js";
 import { createNotification } from "../notification/notification.service.js";
 import { sendEmail } from "../../utils/sendEmail.js";
 import { nextDateReminderTemplate } from "../../utils/emailTemplates.js";
+import { emitAppointmentChanged, emitToRole, emitToUser } from "../../realtime/socket.js";
 
 const BOOKING_URL = `${process.env.CLIENT_URL || "http://localhost:5173"}/patient/book`;
 
@@ -60,6 +61,7 @@ export const createExamResult = async (req, res, next) => {
             status: "completed",
             diagnosis,
         });
+        const completedAppointment = await Appointment.findById(appointmentId);
 
         // ── Thông báo ngày tái khám nếu bác sĩ đặt nextDate ──
         if (nextDate) {
@@ -113,6 +115,17 @@ export const createExamResult = async (req, res, next) => {
                 }
             });
 
+        const payload = {
+            action: "created",
+            examResultId: examResult._id?.toString(),
+            appointmentId: appointmentId?.toString(),
+            patientId: appointment.patientId?.toString(),
+        };
+        emitToRole("admin", "exam-result:changed", payload);
+        emitToUser(appointment.patientId, "exam-result:changed", payload);
+        if (doctorProfile?.userId) emitToUser(doctorProfile.userId, "exam-result:changed", payload);
+        await emitAppointmentChanged(completedAppointment, "completed");
+
         return apiResponse(res, 201, "Lưu kết quả khám thành công", populated);
     } catch (error) {
         next(error);
@@ -139,7 +152,72 @@ export const updateExamResult = async (req, res, next) => {
     try {
         const examResult = await ExamResult.findByIdAndUpdate(req.params.id, req.body, { new: true });
         if (!examResult) return res.status(404).json({ success: false, message: "Không tìm thấy kết quả khám" });
+        emitToRole("admin", "exam-result:changed", {
+            action: "updated",
+            examResultId: examResult._id?.toString(),
+            patientId: examResult.patientId?.toString(),
+        });
+        emitToUser(examResult.patientId, "exam-result:changed", {
+            action: "updated",
+            examResultId: examResult._id?.toString(),
+        });
         return apiResponse(res, 200, "Examination result updated", examResult);
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const deleteExamResult = async (req, res, next) => {
+    try {
+        const examResult = await ExamResult.findById(req.params.id);
+        if (!examResult) {
+            return res.status(404).json({ success: false, message: "Không tìm thấy kết quả khám" });
+        }
+
+        const appointment = await Appointment.findById(examResult.appointmentId);
+        if (!appointment) {
+            return res.status(404).json({ success: false, message: "Không tìm thấy lịch hẹn" });
+        }
+
+        let doctorProfile = null;
+        if (req.user.role === "doctor") {
+            doctorProfile = await Doctor.findOne({ userId: req.user.id });
+            if (!doctorProfile || appointment.doctorId.toString() !== doctorProfile._id.toString()) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Bạn không có quyền xoá kết quả cho lịch hẹn này"
+                });
+            }
+        } else if (appointment.doctorId) {
+            doctorProfile = await Doctor.findById(appointment.doctorId).select("userId");
+        }
+
+        await ExamResult.findByIdAndDelete(examResult._id);
+
+        const updatedAppointment = await Appointment.findByIdAndUpdate(
+            appointment._id,
+            {
+                $set: { status: "in_progress" },
+                $unset: { diagnosis: "" },
+            },
+            { new: true }
+        );
+
+        const payload = {
+            action: "deleted",
+            examResultId: examResult._id?.toString(),
+            appointmentId: appointment._id?.toString(),
+            patientId: appointment.patientId?.toString(),
+        };
+        emitToRole("admin", "exam-result:changed", payload);
+        emitToUser(appointment.patientId, "exam-result:changed", payload);
+        if (doctorProfile?.userId) emitToUser(doctorProfile.userId, "exam-result:changed", payload);
+        await emitAppointmentChanged(updatedAppointment, "exam-result-deleted");
+
+        return apiResponse(res, 200, "Xoá kết quả khám thành công", {
+            appointmentId: appointment._id,
+            status: "in_progress",
+        });
     } catch (error) {
         next(error);
     }

@@ -23,7 +23,7 @@ const userSchema = new mongoose.Schema({
     },
     phone: {
         type: String,
-        required: [true, "Please provide a phone number"],
+        default: "",
     },
     role: {
         type: String,

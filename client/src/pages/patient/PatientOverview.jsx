@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,14 +13,54 @@ import {
   ArrowRight,
   Loader2,
   CalendarClock,
+  ClipboardList,
+  History,
 } from "lucide-react";
 import NotificationDropdown from "@/components/common/NotificationDropdown";
 import axiosInstance from "@/services/axiosInstance";
 import { toast } from "sonner";
 import { usePageFocus } from "@/hooks/usePageFocus";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
+import { getAppointmentDateTime, isAppointmentOverdue } from "@/utils/appointmentStatus";
+
+const STATUS_CONFIG = {
+  pending: { label: "Chờ xác nhận", cls: "border-yellow-200 bg-yellow-50 text-yellow-700" },
+  confirmed: { label: "Đã xác nhận", cls: "border-blue-200 bg-blue-50 text-blue-700" },
+  completed: { label: "Hoàn thành", cls: "border-green-200 bg-green-50 text-green-700" },
+  cancelled: { label: "Đã hủy", cls: "border-red-200 bg-red-50 text-red-700" },
+  rescheduled: { label: "Đã đổi lịch", cls: "border-purple-200 bg-purple-50 text-purple-700" },
+  in_progress: { label: "Đang khám", cls: "border-indigo-200 bg-indigo-50 text-indigo-700" },
+};
+
+const formatDate = (date) =>
+  date
+    ? new Date(date).toLocaleDateString("vi-VN", {
+        weekday: "short",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+      })
+    : "Chưa có ngày";
+
+const getStatusBadge = (appointment) => {
+  if (isAppointmentOverdue(appointment)) {
+    return (
+      <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-700">
+        Quá hạn
+      </Badge>
+    );
+  }
+  const config = STATUS_CONFIG[appointment?.status] || { label: appointment?.status || "Không rõ", cls: "" };
+  return (
+    <Badge variant="outline" className={config.cls}>
+      {config.label}
+    </Badge>
+  );
+};
 
 export default function PatientOverview() {
   const { user } = useAuth();
+  const refreshKey = useRealtimeRefresh(["appointment:changed", "exam-result:changed"]);
   const [appointments, setAppointments] = useState([]);
   const [upcomingReminders, setUpcomingReminders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -33,15 +73,16 @@ export default function PatientOverview() {
         axiosInstance.get("/patients/me/exam-results"),
       ]);
       setAppointments(apptRes.data.data || []);
+
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       const reminders = (historyRes.data.data || [])
-        .filter((r) => r.nextDate && new Date(r.nextDate) >= today)
+        .filter((record) => record.nextDate && new Date(record.nextDate) >= today)
         .sort((a, b) => new Date(a.nextDate) - new Date(b.nextDate));
       setUpcomingReminders(reminders);
     } catch (error) {
-      console.error("Failed to fetch dashboard data:", error);
-      if (!silent) toast.error("Không thể tải dữ liệu");
+      console.error("Failed to fetch patient dashboard data:", error);
+      if (!silent) toast.error("Không thể tải dữ liệu tổng quan");
     } finally {
       setLoading(false);
     }
@@ -51,38 +92,60 @@ export default function PatientOverview() {
     fetchData();
     const interval = setInterval(() => fetchData(true), 60_000);
     return () => clearInterval(interval);
-  }, [fetchData]);
+  }, [fetchData, refreshKey]);
 
   usePageFocus(useCallback(() => fetchData(true), [fetchData]));
 
-  // Compute stats from real data
-  const stats = {
-    totalAppointments: appointments.length,
-    upcomingAppointments: appointments.filter((a) =>
-      ["pending", "confirmed", "rescheduled"].includes(a.status)
-    ).length,
-    completedAppointments: appointments.filter((a) => a.status === "completed").length,
-  };
+  const activeAppointments = useMemo(
+    () => appointments.filter((item) => ["pending", "confirmed", "rescheduled"].includes(item.status) && !isAppointmentOverdue(item)),
+    [appointments]
+  );
+
+  const nextAppointment = useMemo(() => {
+    return [...activeAppointments]
+      .map((item) => ({ item, dateTime: getAppointmentDateTime(item) }))
+      .filter(({ dateTime }) => dateTime && dateTime >= new Date())
+      .sort((a, b) => a.dateTime - b.dateTime)[0]?.item;
+  }, [activeAppointments]);
+
+  const stats = [
+    {
+      label: "Sắp tới",
+      value: activeAppointments.length,
+      note: "lịch cần theo dõi",
+      icon: Clock,
+      cls: "text-blue-600 bg-blue-50",
+    },
+    {
+      label: "Chờ xác nhận",
+      value: appointments.filter((item) => item.status === "pending" && !isAppointmentOverdue(item)).length,
+      note: "đang chờ phòng khám",
+      icon: CalendarClock,
+      cls: "text-amber-600 bg-amber-50",
+    },
+    {
+      label: "Đã khám",
+      value: appointments.filter((item) => item.status === "completed").length,
+      note: "lịch đã hoàn thành",
+      icon: CheckCircle,
+      cls: "text-green-600 bg-green-50",
+    },
+    {
+      label: "Tái khám",
+      value: upcomingReminders.length,
+      note: "lời nhắc từ bác sĩ",
+      icon: History,
+      cls: "text-purple-600 bg-purple-50",
+    },
+  ];
 
   const recentAppointments = [...appointments]
     .sort((a, b) => {
-      const da = new Date(a.appointmentDate || a.date || 0);
-      const db = new Date(b.appointmentDate || b.date || 0);
-      return db - da;
+      const dateA = getAppointmentDateTime(a) || new Date(a.createdAt || 0);
+      const dateB = getAppointmentDateTime(b) || new Date(b.createdAt || 0);
+      return dateB - dateA;
     })
     .slice(0, 5);
-
-  const getStatusBadge = (status) => {
-    const config = {
-      pending: { label: "Chờ xác nhận", cls: "bg-yellow-50 text-yellow-700 border-yellow-200" },
-      confirmed: { label: "Đã xác nhận", cls: "bg-blue-50 text-blue-700 border-blue-200" },
-      completed: { label: "Hoàn thành", cls: "bg-green-50 text-green-700 border-green-200" },
-      cancelled: { label: "Đã hủy", cls: "bg-red-50 text-red-700 border-red-200" },
-      rescheduled: { label: "Đã đổi lịch", cls: "bg-purple-50 text-purple-700 border-purple-200" },
-    };
-    const c = config[status] || { label: status, cls: "" };
-    return <Badge variant="outline" className={c.cls}>{c.label}</Badge>;
-  };
 
   if (loading) {
     return (
@@ -94,150 +157,115 @@ export default function PatientOverview() {
 
   return (
     <div className="space-y-6">
-      {/* Welcome Header */}
       <div className="page-heading">
         <div className="min-w-0">
+          <p className="text-sm font-medium text-primary">Cổng bệnh nhân</p>
           <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            Xin chào, {user?.fullName}! 👋
+            Xin chào, {user?.fullName || "bạn"}
           </h1>
           <p className="mt-1 text-muted-foreground">
-            Chào mừng bạn quay trở lại. Đây là tổng quan về lịch hẹn của bạn.
+            Theo dõi lịch khám, tái khám và hồ sơ chăm sóc răng miệng của bạn.
           </p>
         </div>
-        <NotificationDropdown />
+        <div className="flex items-center gap-2">
+          <NotificationDropdown />
+          <Button asChild>
+            <Link to="/patient/book">
+              <Calendar className="mr-2 h-4 w-4" />
+              Đặt lịch
+            </Link>
+          </Button>
+        </div>
       </div>
 
-      {/* Stats Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="stat-card">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Tổng lịch hẹn
-            </CardTitle>
-            <Calendar className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.totalAppointments}</div>
-            <p className="text-xs text-muted-foreground">tất cả thời gian</p>
-          </CardContent>
-        </Card>
-
-        <Card className="stat-card">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Sắp tới
-            </CardTitle>
-            <Clock className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-primary">
-              {stats.upcomingAppointments}
+      <Card className="overflow-hidden border-primary/10 bg-gradient-to-br from-primary/10 via-background to-cyan-50">
+        <CardContent className="grid gap-6 p-5 lg:grid-cols-[1.5fr_1fr] lg:p-6">
+          <div className="space-y-4">
+            <Badge variant="outline" className="border-primary/20 bg-background/80 text-primary">
+              Chăm sóc chủ động
+            </Badge>
+            <div>
+              <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
+                {nextAppointment ? "Lịch khám gần nhất của bạn" : "Bạn chưa có lịch khám sắp tới"}
+              </h2>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+                {nextAppointment
+                  ? "Hãy kiểm tra thời gian, bác sĩ và dịch vụ để chuẩn bị trước khi đến phòng khám."
+                  : "Đặt lịch mới để được tư vấn và chăm sóc răng miệng đúng thời điểm."}
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground">lịch hẹn chờ khám</p>
-          </CardContent>
-        </Card>
-
-        <Card className="stat-card">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Hoàn thành
-            </CardTitle>
-            <CheckCircle className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-green-600">
-              {stats.completedAppointments}
+            <div className="flex flex-wrap gap-2">
+              <Button asChild>
+                <Link to="/patient/book">
+                  Đặt lịch mới
+                  <ArrowRight className="ml-2 h-4 w-4" />
+                </Link>
+              </Button>
+              <Button variant="outline" asChild>
+                <Link to="/patient/appointments">Xem lịch hẹn</Link>
+              </Button>
             </div>
-            <p className="text-xs text-muted-foreground">lần khám xong</p>
-          </CardContent>
-        </Card>
+          </div>
 
-        <Card className="stat-card border-primary bg-primary text-primary-foreground">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium opacity-90">
-              Đặt lịch mới
-            </CardTitle>
-            <Calendar className="h-4 w-4 opacity-90" />
-          </CardHeader>
-          <CardContent>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="w-full"
-              asChild
-            >
-              <Link to="/patient/book">
-                Đặt ngay
-                <ArrowRight className="ml-2 h-4 w-4" />
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* ── Nhắc tái khám sắp tới ── */}
-        {upcomingReminders.length > 0 && (
-          <Card className="border-amber-200 bg-amber-50 shadow-sm">
-            <CardHeader className="pb-3">
-              <div className="flex items-center gap-2">
-                <CalendarClock className="h-5 w-5 text-amber-600" />
-                <CardTitle className="text-amber-800 text-base">Lịch tái khám sắp tới</CardTitle>
-              </div>
-              <CardDescription className="text-amber-700">
-                Bác sĩ đã đề nghị bạn tái khám — nhớ đặt lịch trước để được ưu tiên
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {upcomingReminders.slice(0, 3).map((r) => {
-                const daysLeft = Math.ceil(
-                  (new Date(r.nextDate) - new Date()) / (1000 * 60 * 60 * 24)
-                );
-                const urgency =
-                  daysLeft <= 3
-                    ? "bg-red-100 text-red-700 border-red-300"
-                    : daysLeft <= 7
-                      ? "bg-orange-100 text-orange-700 border-orange-300"
-                      : "bg-amber-100 text-amber-700 border-amber-300";
-                return (
-                  <div
-                    key={r._id}
-                    className="flex flex-col gap-3 rounded-lg border bg-white p-3 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium">{r.diagnosis}</p>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Tái khám:{" "}
-                        {new Date(r.nextDate).toLocaleDateString("vi-VN", {
-                          weekday: "short",
-                          day: "2-digit",
-                          month: "2-digit",
-                          year: "numeric",
-                        })}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <Badge variant="outline" className={urgency}>
-                        {daysLeft <= 0 ? "Hôm nay!" : `Còn ${daysLeft} ngày`}
-                      </Badge>
-                      <Button size="sm" asChild>
-                        <Link to="/patient/book">Đặt lịch</Link>
-                      </Button>
-                    </div>
+          <div className="rounded-xl border bg-background/90 p-4 shadow-sm">
+            {nextAppointment ? (
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm text-muted-foreground">Dịch vụ</p>
+                    <p className="font-semibold">{nextAppointment.serviceId?.name || "Dịch vụ nha khoa"}</p>
                   </div>
-                );
-              })}
+                  {getStatusBadge(nextAppointment)}
+                </div>
+                <div className="grid gap-3 text-sm sm:grid-cols-2">
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <p className="text-muted-foreground">Thời gian</p>
+                    <p className="font-medium">{formatDate(nextAppointment.appointmentDate || nextAppointment.date)}</p>
+                    <p className="text-primary">{nextAppointment.startTime || nextAppointment.timeSlot || "Chưa có giờ"}</p>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <p className="text-muted-foreground">Bác sĩ</p>
+                    <p className="font-medium">
+                      BS. {nextAppointment.doctorId?.userId?.fullName || nextAppointment.doctorId?.name || "Đang cập nhật"}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex h-full min-h-36 flex-col items-center justify-center text-center">
+                <CalendarClock className="mb-3 h-10 w-10 text-primary" />
+                <p className="font-medium">Sẵn sàng đặt lịch mới</p>
+                <p className="mt-1 text-sm text-muted-foreground">Chọn dịch vụ, thời gian và bác sĩ phù hợp với bạn.</p>
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {stats.map((item) => (
+          <Card key={item.label} className="soft-card">
+            <CardContent className="flex items-center gap-4 p-4">
+              <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${item.cls}`}>
+                <item.icon className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">{item.label}</p>
+                <p className="text-2xl font-bold">{item.value}</p>
+                <p className="text-xs text-muted-foreground">{item.note}</p>
+              </div>
             </CardContent>
           </Card>
-        )}
+        ))}
+      </div>
 
-        {/* Recent Appointments */}
+      <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
         <Card className="soft-card">
           <CardHeader>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
+              <div>
                 <CardTitle>Lịch hẹn gần đây</CardTitle>
-                <CardDescription>Các lịch hẹn của bạn</CardDescription>
+                <CardDescription>Các lịch khám mới nhất trong tài khoản của bạn</CardDescription>
               </div>
               <Button variant="outline" size="sm" asChild>
                 <Link to="/patient/appointments">Xem tất cả</Link>
@@ -246,35 +274,35 @@ export default function PatientOverview() {
           </CardHeader>
           <CardContent>
             {recentAppointments.length > 0 ? (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {recentAppointments.map((appt) => {
-                  const serviceName = appt.serviceId?.name || "Dịch vụ";
-                  const doctorName = appt.doctorId?.userId?.fullName || "Bác sĩ";
+                  const serviceName = appt.serviceId?.name || "Dịch vụ nha khoa";
+                  const doctorName = appt.doctorId?.userId?.fullName || appt.doctorId?.name || "Đang cập nhật";
                   const apptDate = appt.appointmentDate || appt.date;
                   const apptTime = appt.startTime || appt.timeSlot || "";
                   return (
                     <Link
                       key={appt._id}
                       to="/patient/appointments"
-                      className="flex flex-col gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/50 sm:flex-row sm:items-center sm:justify-between"
+                      className="flex flex-col gap-3 rounded-xl border p-4 transition-colors hover:bg-muted/50 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0">
-                        <p className="font-medium text-left">{serviceName}</p>
-                        <p className="text-sm text-muted-foreground text-left">
-                          BS. {doctorName}
-                          {apptDate && ` · ${new Date(apptDate).toLocaleDateString("vi-VN")}`}
+                        <p className="font-medium">{serviceName}</p>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          BS. {doctorName} · {formatDate(apptDate)}
                           {apptTime && ` lúc ${apptTime}`}
                         </p>
                       </div>
-                      {getStatusBadge(appt.status)}
+                      {getStatusBadge(appt)}
                     </Link>
                   );
                 })}
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center py-8 text-center">
-                <AlertCircle className="h-12 w-12 text-muted-foreground mb-3" />
-                <p className="text-muted-foreground">Chưa có lịch hẹn nào</p>
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed py-10 text-center">
+                <AlertCircle className="mb-3 h-10 w-10 text-muted-foreground" />
+                <p className="font-medium">Chưa có lịch hẹn nào</p>
+                <p className="mt-1 text-sm text-muted-foreground">Lịch hẹn của bạn sẽ xuất hiện tại đây sau khi đặt.</p>
                 <Button className="mt-4" asChild>
                   <Link to="/patient/book">Đặt lịch ngay</Link>
                 </Button>
@@ -283,62 +311,66 @@ export default function PatientOverview() {
           </CardContent>
         </Card>
 
-        {/* Quick Links */}
-        <Card className="soft-card">
-          <CardHeader>
-            <CardTitle>Truy cập nhanh</CardTitle>
-            <CardDescription>Các tính năng thường dùng</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Link
-              to="/patient/book"
-              className="interactive-row flex items-center gap-3"
-            >
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <Calendar className="h-5 w-5" />
-              </div>
-              <div className="flex-1 text-left">
-                <p className="font-medium">Đặt lịch hẹn</p>
-                <p className="text-sm text-muted-foreground">
-                  Chọn dịch vụ và bác sĩ phù hợp
-                </p>
-              </div>
-              <ArrowRight className="h-5 w-5 text-muted-foreground" />
-            </Link>
+        <div className="space-y-6">
+          {upcomingReminders.length > 0 && (
+            <Card className="border-amber-200 bg-amber-50">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base text-amber-800">
+                  <CalendarClock className="h-5 w-5" />
+                  Tái khám sắp tới
+                </CardTitle>
+                <CardDescription className="text-amber-700">
+                  Bác sĩ đã đề nghị lịch tái khám cho bạn.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {upcomingReminders.slice(0, 3).map((record) => {
+                  const daysLeft = Math.ceil((new Date(record.nextDate) - new Date()) / (1000 * 60 * 60 * 24));
+                  return (
+                    <div key={record._id} className="rounded-xl border bg-background p-3">
+                      <p className="line-clamp-1 text-sm font-medium">{record.diagnosis}</p>
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <span className="text-xs text-muted-foreground">{formatDate(record.nextDate)}</span>
+                        <Badge variant="outline" className="border-amber-200 bg-amber-100 text-amber-800">
+                          {daysLeft <= 0 ? "Hôm nay" : `Còn ${daysLeft} ngày`}
+                        </Badge>
+                      </div>
+                    </div>
+                  );
+                })}
+                <Button className="w-full" size="sm" asChild>
+                  <Link to="/patient/book">Đặt lịch tái khám</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          )}
 
-            <Link
-              to="/patient/history"
-              className="interactive-row flex items-center gap-3"
-            >
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <CheckCircle className="h-5 w-5" />
-              </div>
-              <div className="flex-1 text-left">
-                <p className="font-medium">Lịch sử khám</p>
-                <p className="text-sm text-muted-foreground">
-                  Xem kết quả khám và đơn thuốc
-                </p>
-              </div>
-              <ArrowRight className="h-5 w-5 text-muted-foreground" />
-            </Link>
-
-            <Link
-              to="/patient/chat"
-              className="interactive-row flex items-center gap-3"
-            >
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <MessageSquare className="h-5 w-5" />
-              </div>
-              <div className="flex-1 text-left">
-                <p className="font-medium">Tư vấn trực tuyến</p>
-                <p className="text-sm text-muted-foreground">
-                  Hỏi đáp với trợ lý AI về nha khoa
-                </p>
-              </div>
-              <ArrowRight className="h-5 w-5 text-muted-foreground" />
-            </Link>
-          </CardContent>
-        </Card>
+          <Card className="soft-card">
+            <CardHeader>
+              <CardTitle>Truy cập nhanh</CardTitle>
+              <CardDescription>Các thao tác thường dùng</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {[
+                { to: "/patient/book", title: "Đặt lịch hẹn", desc: "Chọn dịch vụ và thời gian khám", icon: Calendar },
+                { to: "/patient/appointments", title: "Quản lý lịch hẹn", desc: "Xem, đổi lịch hoặc hủy lịch", icon: ClipboardList },
+                { to: "/patient/history", title: "Lịch sử khám", desc: "Xem kết quả khám và đơn thuốc", icon: History },
+                { to: "/patient/chat", title: "Tư vấn AI", desc: "Hỏi nhanh về chăm sóc răng miệng", icon: MessageSquare },
+              ].map((item) => (
+                <Link key={item.to} to={item.to} className="interactive-row flex items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <item.icon className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium">{item.title}</p>
+                    <p className="text-sm text-muted-foreground">{item.desc}</p>
+                  </div>
+                  <ArrowRight className="h-4 w-4 text-muted-foreground" />
+                </Link>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   );

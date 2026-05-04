@@ -1,0 +1,56 @@
+@startuml
+title DentaCare - Sơ đồ hoạt động đặt lịch khám
+
+skinparam shadowing false
+skinparam activity {
+  BackgroundColor #F8FAFC
+  BorderColor #338B9C
+  ArrowColor #338B9C
+}
+
+start
+:Bệnh nhân đăng nhập;
+:Mở chức năng Đặt lịch;
+:Chọn dịch vụ nha khoa;
+
+if (Dịch vụ còn hoạt động?) then (Có)
+  :Chọn ngày khám;
+  :Hệ thống lấy lịch làm việc và slot trống;
+
+  if (Có khung giờ trống?) then (Có)
+    :Chọn khung giờ;
+    :Chọn bác sĩ phù hợp dịch vụ;
+
+    if (Bác sĩ còn làm việc ở khung giờ đó?) then (Có)
+      :Nhập ghi chú nếu có;
+      :Xem màn hình xác nhận lịch;
+
+      if (Xác nhận đặt lịch?) then (Có)
+        :Gửi yêu cầu tạo Appointment;
+        :Backend kiểm tra trùng lịch và giới hạn slot;
+
+        if (Slot vẫn còn trống?) then (Có)
+          :Tạo lịch hẹn status = pending;
+          :Tạo thông báo cho bệnh nhân, bác sĩ/admin;
+          :Gửi email xác nhận tiếp nhận lịch;
+          :Hiển thị đặt lịch thành công;
+        else (Không)
+          :Thông báo slot đã được đặt;
+          :Yêu cầu chọn giờ khác;
+        endif
+      else (Không)
+        :Quay lại chỉnh thông tin;
+      endif
+    else (Không)
+      :Ẩn bác sĩ hoặc yêu cầu chọn bác sĩ khác;
+    endif
+  else (Không)
+    :Hiển thị không có lịch trống trong ngày;
+    :Gợi ý chọn ngày khác;
+  endif
+else (Không)
+  :Thông báo dịch vụ không khả dụng;
+endif
+
+stop
+@enduml

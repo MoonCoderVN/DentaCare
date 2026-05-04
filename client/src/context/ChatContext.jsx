@@ -16,7 +16,8 @@ export const ChatProvider = ({ children }) => {
       const response = await axiosInstance.post("/chat", { message: content });
       const aiMessage = { 
         role: "assistant", 
-        content: response.data.data.answer, 
+        content: response.data.data.answer,
+        sources: response.data.data.sources || [],
         sentAt: new Date() 
       };
       setMessages((prev) => [...prev, aiMessage]);

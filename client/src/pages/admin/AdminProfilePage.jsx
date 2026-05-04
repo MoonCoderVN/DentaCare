@@ -6,19 +6,32 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Mail, Phone, ShieldCheck, Loader2, KeyRound, Eye, EyeOff } from "lucide-react";
+import { Mail, Phone, ShieldCheck, Loader2, KeyRound, Eye, EyeOff, Building2, Clock, MapPin } from "lucide-react";
 import axiosInstance from "@/services/axiosInstance";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
 
 export default function AdminProfilePage() {
   const { user, setUser } = useAuth();
+  const refreshKey = useRealtimeRefresh(["settings:changed", "profile:changed"]);
   const [loading, setLoading] = useState(true);
   const [savingInfo, setSavingInfo] = useState(false);
+  const [savingClinic, setSavingClinic] = useState(false);
   const [savingPwd, setSavingPwd] = useState(false);
   const [showOld, setShowOld] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
   const [infoForm, setInfoForm] = useState({ fullName: "", phone: "" });
+  const [clinicForm, setClinicForm] = useState({
+    clinicName: "",
+    phone: "",
+    email: "",
+    address: "",
+    workDays: "",
+    openTime: "08:00",
+    closeTime: "17:00",
+    description: "",
+  });
   const [pwdForm, setPwdForm] = useState({
     oldPassword: "",
     newPassword: "",
@@ -34,6 +47,21 @@ export default function AdminProfilePage() {
         setInfoForm({ fullName: data.fullName || "", phone: data.phone || "" });
         // Sync latest user vào context
         setUser(data);
+
+        const settingsRes = await axiosInstance.get("/admin/settings");
+        const settings = settingsRes.data.data;
+        if (settings) {
+          setClinicForm({
+            clinicName: settings.clinicName || "",
+            phone: settings.phone || "",
+            email: settings.email || "",
+            address: settings.address || "",
+            workDays: settings.workDays || "",
+            openTime: settings.openTime || "08:00",
+            closeTime: settings.closeTime || "17:00",
+            description: settings.description || "",
+          });
+        }
       } catch (err) {
         console.error("Failed to fetch admin profile:", err);
       } finally {
@@ -42,7 +70,7 @@ export default function AdminProfilePage() {
     };
     fetchMe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [refreshKey]);
 
   // ── Lưu thông tin cơ bản ─────────────────────────────────────────
   const handleSaveInfo = async (e) => {
@@ -68,6 +96,32 @@ export default function AdminProfilePage() {
   };
 
   // ── Đổi mật khẩu ─────────────────────────────────────────────────
+  const handleSaveClinic = async (e) => {
+    e.preventDefault();
+    setSavingClinic(true);
+    try {
+      const res = await axiosInstance.put("/admin/settings", clinicForm);
+      const settings = res.data.data;
+      if (settings) {
+        setClinicForm({
+          clinicName: settings.clinicName || "",
+          phone: settings.phone || "",
+          email: settings.email || "",
+          address: settings.address || "",
+          workDays: settings.workDays || "",
+          openTime: settings.openTime || "08:00",
+          closeTime: settings.closeTime || "17:00",
+          description: settings.description || "",
+        });
+      }
+      toast.success("Đã lưu thông tin phòng khám");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Lưu thông tin phòng khám thất bại");
+    } finally {
+      setSavingClinic(false);
+    }
+  };
+
   const handleChangePwd = async (e) => {
     e.preventDefault();
     if (!pwdForm.oldPassword || !pwdForm.newPassword || !pwdForm.confirmPassword) {
@@ -199,6 +253,128 @@ export default function AdminProfilePage() {
           </Card>
 
           {/* Đổi mật khẩu */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Building2 className="h-5 w-5" />
+                Thông tin phòng khám
+              </CardTitle>
+              <CardDescription>Thông tin này sẽ hiển thị trên LandingPage</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSaveClinic} className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="clinic-name">Tên phòng khám</Label>
+                    <Input
+                      id="clinic-name"
+                      value={clinicForm.clinicName}
+                      onChange={(e) => setClinicForm({ ...clinicForm, clinicName: e.target.value })}
+                      placeholder="DentaCare"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="clinic-phone" className="flex items-center gap-2">
+                      <Phone className="h-4 w-4" />
+                      Số điện thoại
+                    </Label>
+                    <Input
+                      id="clinic-phone"
+                      value={clinicForm.phone}
+                      onChange={(e) => setClinicForm({ ...clinicForm, phone: e.target.value })}
+                      placeholder="1900-xxxx"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="clinic-email" className="flex items-center gap-2">
+                      <Mail className="h-4 w-4" />
+                      Email
+                    </Label>
+                    <Input
+                      id="clinic-email"
+                      type="email"
+                      value={clinicForm.email}
+                      onChange={(e) => setClinicForm({ ...clinicForm, email: e.target.value })}
+                      placeholder="contact@dentacare.vn"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="clinic-address" className="flex items-center gap-2">
+                      <MapPin className="h-4 w-4" />
+                      Địa chỉ
+                    </Label>
+                    <Input
+                      id="clinic-address"
+                      value={clinicForm.address}
+                      onChange={(e) => setClinicForm({ ...clinicForm, address: e.target.value })}
+                      placeholder="Địa chỉ phòng khám"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="clinic-work-days">Ngày làm việc</Label>
+                    <Input
+                      id="clinic-work-days"
+                      value={clinicForm.workDays}
+                      onChange={(e) => setClinicForm({ ...clinicForm, workDays: e.target.value })}
+                      placeholder="Thứ 2 - Chủ nhật"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="clinic-open-time" className="flex items-center gap-2">
+                      <Clock className="h-4 w-4" />
+                      Giờ mở cửa
+                    </Label>
+                    <Input
+                      id="clinic-open-time"
+                      type="time"
+                      value={clinicForm.openTime}
+                      onChange={(e) => setClinicForm({ ...clinicForm, openTime: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="clinic-close-time" className="flex items-center gap-2">
+                      <Clock className="h-4 w-4" />
+                      Giờ đóng cửa
+                    </Label>
+                    <Input
+                      id="clinic-close-time"
+                      type="time"
+                      value={clinicForm.closeTime}
+                      onChange={(e) => setClinicForm({ ...clinicForm, closeTime: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="clinic-description">Mô tả phòng khám</Label>
+                  <Input
+                    id="clinic-description"
+                    value={clinicForm.description}
+                    onChange={(e) => setClinicForm({ ...clinicForm, description: e.target.value })}
+                    placeholder="Mô tả ngắn về phòng khám, địa chỉ hoặc điểm nổi bật"
+                  />
+                </div>
+
+                <Button type="submit" disabled={savingClinic}>
+                  {savingClinic ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Đang lưu...
+                    </>
+                  ) : (
+                    "Lưu thông tin phòng khám"
+                  )}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">

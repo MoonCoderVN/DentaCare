@@ -10,10 +10,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import {
-  Search, Plus, Pencil, Trash2, Database, FileText,
+  Plus, Pencil, Trash2, Database, FileText,
   MessageSquare, BookOpen, Upload, File, CheckCircle2,
-  XCircle, Clock, Loader2, FileSpreadsheet, FileType2
+  XCircle, Clock, Loader2, FileSpreadsheet, FileType2, Eye, Search
 } from "lucide-react";
+import { AdminPageHeader, AdminStatCard, AdminToolbar, AdminSearchBox, AdminEmptyState, AdminLoadingState } from "@/components/admin/AdminUI";
 import axiosInstance from "@/services/axiosInstance";
 import { toast } from "sonner";
 
@@ -46,6 +47,11 @@ export default function AdminKnowledgePage() {
   const [loading,        setLoading]        = useState(true);
   const [searchTerm,     setSearchTerm]     = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [sourceFilter,   setSourceFilter]   = useState("all");
+  const [previewItem,    setPreviewItem]    = useState(null);
+  const [testQuery,      setTestQuery]      = useState("");
+  const [testLoading,    setTestLoading]    = useState(false);
+  const [testResult,     setTestResult]     = useState(null);
   const [showAddDialog,  setShowAddDialog]  = useState(false);
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [selectedItem,   setSelectedItem]   = useState(null);
@@ -62,7 +68,7 @@ export default function AdminKnowledgePage() {
   // ── Documents list state ─────────────────────────────────────────
   const [documents,      setDocuments]      = useState([]);
 
-  useEffect(() => { fetchKnowledge(); }, [categoryFilter]);
+  useEffect(() => { fetchKnowledge(); }, [categoryFilter, sourceFilter]);
   useEffect(() => {
     fetchDocuments();
     const interval = setInterval(fetchDocuments, 5000);
@@ -74,6 +80,7 @@ export default function AdminKnowledgePage() {
     try {
       const params = new URLSearchParams();
       if (categoryFilter !== "all") params.append("category", categoryFilter);
+      if (sourceFilter !== "all") params.append("source", sourceFilter);
       const res = await axiosInstance.get(`/knowledge?${params.toString()}`);
       setItems(res.data.data || []);
     } catch { toast.error("Lỗi khi tải dữ liệu"); }
@@ -176,6 +183,22 @@ export default function AdminKnowledgePage() {
     } catch { toast.error("Xóa thất bại"); }
   };
 
+  const handleTestQuery = async () => {
+    if (!testQuery.trim()) {
+      toast.error("Vui lòng nhập câu hỏi cần kiểm thử");
+      return;
+    }
+    setTestLoading(true);
+    try {
+      const res = await axiosInstance.post("/knowledge/test-query", { query: testQuery.trim() });
+      setTestResult(res.data.data || { sources: [], contexts: [] });
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Không thể kiểm thử RAG");
+    } finally {
+      setTestLoading(false);
+    }
+  };
+
   // ── Derived ─────────────────────────────────────────────────────
   const getCategoryLabel = (v) => categories.find((c) => c.value === v)?.label || v;
   const filteredItems = items.filter((item) =>
@@ -225,14 +248,11 @@ export default function AdminKnowledgePage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-foreground">Knowledge Base</h1>
-          <p className="text-muted-foreground">Quản lý cơ sở kiến thức cho chatbot RAG</p>
-        </div>
-
-        {/* ── "Thêm mục mới" dialog ── */}
+      <AdminPageHeader
+        eyebrow="Trợ lý AI"
+        title="Kiến thức AI"
+        description="Quản lý nguồn tri thức để chatbot tư vấn nhất quán và chính xác hơn."
+        action={(
         <Dialog open={showAddDialog} onOpenChange={(open) => {
           setShowAddDialog(open);
           if (!open) { resetForm(); setUploadFile(null); setAddMode("manual"); }
@@ -338,37 +358,86 @@ export default function AdminKnowledgePage() {
             )}
           </DialogContent>
         </Dialog>
-      </div>
+        )}
+      />
 
       {/* Stats */}
-      <div className="grid gap-4 md:grid-cols-4">
-        {[
-          { icon: <Database className="h-5 w-5 text-primary" />,          label: "Tổng mục",       value: items.length,                              color: "" },
-          { icon: <FileText className="h-5 w-5 text-green-500" />,        label: "Đang hoạt động", value: items.filter((i) => i.isActive).length,    color: "text-green-600" },
-          { icon: <BookOpen className="h-5 w-5 text-amber-500" />,        label: "Thủ công",       value: manualCount,                               color: "text-amber-600" },
-          { icon: <Upload className="h-5 w-5 text-blue-500" />,           label: "Từ file",        value: fileCount,                                 color: "text-blue-600" },
-        ].map((s) => (
-          <Card key={s.label}>
-            <CardHeader className="flex flex-row items-center gap-2 pb-2">{s.icon}<CardTitle className="text-base">{s.label}</CardTitle></CardHeader>
-            <CardContent><div className={`text-2xl font-bold ${s.color}`}>{s.value}</div></CardContent>
-          </Card>
-        ))}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <AdminStatCard title="Tổng mục" value={items.length} description="nguồn tri thức" icon={Database} />
+        <AdminStatCard title="Đang hoạt động" value={items.filter((i) => i.isActive).length} description="đang dùng cho chatbot" icon={FileText} color="text-emerald-600" tone="bg-emerald-50" />
+        <AdminStatCard title="Thủ công" value={manualCount} description="mục nhập trực tiếp" icon={BookOpen} color="text-amber-600" tone="bg-amber-50" />
+        <AdminStatCard title="Từ file" value={fileCount} description="mục nhập từ tài liệu" icon={Upload} color="text-blue-600" tone="bg-blue-50" />
       </div>
 
+      <Card className="soft-card">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Search className="h-4 w-4 text-primary" />
+            Test RAG Query
+          </CardTitle>
+          <CardDescription>Nhập câu hỏi để xem nguồn tri thức nào sẽ được dùng, không gọi LLM.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-col gap-3 md:flex-row">
+            <Input
+              value={testQuery}
+              onChange={(e) => setTestQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") handleTestQuery(); }}
+              placeholder="Ví dụ: niềng răng mất bao lâu?"
+              className="md:flex-1"
+            />
+            <Button onClick={handleTestQuery} disabled={testLoading}>
+              {testLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}
+              Kiểm thử
+            </Button>
+          </div>
+
+          {testResult && (
+            <div className="grid gap-3 lg:grid-cols-[280px_minmax(0,1fr)]">
+              <div className="rounded-xl border bg-muted/20 p-3">
+                <p className="text-sm font-medium">Nguồn tìm được</p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {(testResult.sources || []).length === 0 ? (
+                    <span className="text-sm text-muted-foreground">Không tìm thấy nguồn phù hợp.</span>
+                  ) : (
+                    testResult.sources.map((source, index) => (
+                      <Badge key={`${source.knowledgeId || source.title || source.source}-${index}`} variant="secondary">
+                        {source.title || source.source || source.category}
+                      </Badge>
+                    ))
+                  )}
+                </div>
+              </div>
+              <div className="space-y-2">
+                {(testResult.contexts || []).slice(0, 5).map((context, index) => (
+                  <div key={`${context.metadata?.knowledgeId || index}`} className="rounded-xl border p-3">
+                    <div className="mb-1 flex flex-wrap items-center gap-2">
+                      <Badge variant="outline">{context.metadata?.category || "general"}</Badge>
+                      <span className="text-sm font-medium">{context.metadata?.title || context.metadata?.source}</span>
+                    </div>
+                    <p className="line-clamp-3 text-sm text-muted-foreground">{context.content}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Main table */}
-      <Card>
+      <Card className="soft-card">
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Database className="h-5 w-5" />Danh sách kiến thức</CardTitle>
           <CardDescription>Dữ liệu sẽ được sử dụng bởi chatbot RAG để trả lời câu hỏi</CardDescription>
         </CardHeader>
         <CardContent>
           {/* Filters */}
-          <div className="mb-4 flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input placeholder="Tìm kiếm theo tiêu đề, nội dung, từ khóa..."
-                value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="pl-10" />
-            </div>
+          <AdminToolbar className="mb-7">
+            <AdminSearchBox
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Tìm kiếm theo tiêu đề, nội dung, từ khóa..."
+            />
             <Select value={categoryFilter} onValueChange={setCategoryFilter}>
               <SelectTrigger className="w-full sm:w-[180px]"><SelectValue placeholder="Lọc danh mục" /></SelectTrigger>
               <SelectContent>
@@ -376,9 +445,17 @@ export default function AdminKnowledgePage() {
                 {categories.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
               </SelectContent>
             </Select>
-          </div>
+            <Select value={sourceFilter} onValueChange={setSourceFilter}>
+              <SelectTrigger className="w-full sm:w-[180px]"><SelectValue placeholder="Lọc nguồn" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Tất cả nguồn</SelectItem>
+                <SelectItem value="manual">Nhập thủ công</SelectItem>
+                <SelectItem value="file">File upload</SelectItem>
+              </SelectContent>
+            </Select>
+          </AdminToolbar>
 
-          <div className="rounded-md border">
+          <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -421,6 +498,7 @@ export default function AdminKnowledgePage() {
                       </TableCell>
                       <TableCell>
                         <div className="flex justify-end gap-1">
+                          <Button variant="ghost" size="icon" onClick={() => setPreviewItem(item)}><Eye className="h-4 w-4" /></Button>
                           {!isFromFile && (
                             <Button variant="ghost" size="icon" onClick={() => openEditDialog(item)}><Pencil className="h-4 w-4" /></Button>
                           )}
@@ -507,6 +585,27 @@ export default function AdminKnowledgePage() {
           </CardContent>
         </Card>
       )}
+
+      <Dialog open={!!previewItem} onOpenChange={(open) => !open && setPreviewItem(null)}>
+        <DialogContent className="sm:max-w-[720px] max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{previewItem?.title || "Nội dung knowledge"}</DialogTitle>
+            <DialogDescription>
+              {previewItem?.source?.startsWith("file:") ? "Nguồn file upload" : "Nguồn nhập thủ công"} · {getCategoryLabel(previewItem?.category)}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-1.5">
+              {(previewItem?.keywords || []).map((keyword, index) => (
+                <Badge key={`${keyword}-${index}`} variant="secondary">{keyword}</Badge>
+              ))}
+            </div>
+            <div className="whitespace-pre-wrap rounded-xl border bg-muted/20 p-4 text-sm leading-6">
+              {previewItem?.content}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Edit Dialog */}
       <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>

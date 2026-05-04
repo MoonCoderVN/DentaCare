@@ -1,6 +1,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -61,9 +62,11 @@ export default function ChatbotWidget() {
         res.data?.answer ||
         "Xin lỗi, tôi chưa nhận được phản hồi.";
 
+      const sources = res.data?.data?.sources || res.data?.sources || [];
+
       setMessages((prev) => [
         ...prev,
-        { id: (Date.now() + 1).toString(), role: "assistant", content: answer },
+        { id: (Date.now() + 1).toString(), role: "assistant", content: answer, sources },
       ]);
     } catch (err) {
       console.error("ChatbotWidget error:", err);
@@ -151,6 +154,15 @@ export default function ChatbotWidget() {
                       )}
                     >
                       {renderMarkdownText(message.content)}
+                      {message.role === "assistant" && message.sources?.length > 0 && (
+                        <div className="mt-3 flex flex-wrap gap-1.5 border-t border-border/60 pt-2">
+                          {message.sources.slice(0, 3).map((source, index) => (
+                            <Badge key={`${source.knowledgeId || source.title || source.source}-${index}`} variant="secondary" className="text-[10px]">
+                              Nguồn: {source.title || source.source || source.category}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -158,10 +170,9 @@ export default function ChatbotWidget() {
                 {isTyping && (
                   <div className="flex justify-start">
                     <div className="rounded-2xl border bg-card px-4 py-3 shadow-sm">
-                      <div className="flex gap-1">
-                        <span className="h-2 w-2 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.3s]" />
-                        <span className="h-2 w-2 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.15s]" />
-                        <span className="h-2 w-2 animate-bounce rounded-full bg-muted-foreground" />
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Đang tìm thông tin...</span>
                       </div>
                     </div>
                   </div>

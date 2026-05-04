@@ -36,17 +36,7 @@ export const getMongoRetriever = (topK = 5) => {
                 .limit(topK * 2)      // lấy nhiều hơn rồi score
                 .lean();
 
-            if (results.length === 0) {
-                // Fallback: lấy tất cả knowledge đang active (nếu DB có ít data)
-                const all = await Knowledge.find({ isActive: true })
-                    .select("title content category keywords")
-                    .limit(topK)
-                    .lean();
-                return all.map((doc) => ({
-                    pageContent: `[${doc.title}]\n${doc.content}`,
-                    metadata: { category: doc.category },
-                }));
-            }
+            if (results.length === 0) return [];
 
             // Score: đếm số từ query xuất hiện trong content+title
             const scored = results.map((doc) => {
@@ -64,7 +54,12 @@ export const getMongoRetriever = (topK = 5) => {
 
             return topDocs.map((doc) => ({
                 pageContent: `[${doc.title}]\n${doc.content}`,
-                metadata: { category: doc.category, source: doc.source },
+                metadata: {
+                    title: doc.title,
+                    source: doc.source || "manual",
+                    category: doc.category,
+                    knowledgeId: String(doc._id),
+                },
             }));
         },
     };

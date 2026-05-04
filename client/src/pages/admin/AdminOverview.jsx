@@ -2,86 +2,112 @@ import React, { useEffect, useState, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { 
-  Calendar, 
-  Users, 
-  Stethoscope, 
-  DollarSign,
-  TrendingUp,
-  Clock,
-  CheckCircle2,
-  AlertCircle,
-  ArrowUpRight,
-  ArrowDownRight,
-  BarChart3,
-  Database,
-  Loader2
+import {
+    Calendar,
+    Users,
+    Stethoscope,
+    TrendingUp,
+    Clock,
+    CheckCircle2,
+    AlertCircle,
+    BarChart3,
+    Database,
+    Loader2,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import axiosInstance from "@/services/axiosInstance";
 import { toast } from "sonner";
 import { usePageFocus } from "@/hooks/usePageFocus";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
+import { isAppointmentOverdue } from "@/utils/appointmentStatus";
+
+const normalizeAppointments = (responseData) => {
+    if (Array.isArray(responseData?.data)) return responseData.data;
+    if (Array.isArray(responseData?.appointments)) return responseData.appointments;
+    if (Array.isArray(responseData)) return responseData;
+    return [];
+};
 
 const AdminOverview = () => {
-    const [stats, setStats] = useState(null)
-    const [recentAppointments, setRecentAppointments] = useState([])
-    const [loading, setLoading] = useState(true)
+    const refreshKey = useRealtimeRefresh([
+        "appointment:changed",
+        "service:changed",
+        "doctor:changed",
+        "patient:changed",
+        "user:changed",
+        "exam-result:changed",
+    ]);
+    const [stats, setStats] = useState(null);
+    const [recentAppointments, setRecentAppointments] = useState([]);
+    const [overdueAppointmentsCount, setOverdueAppointmentsCount] = useState(0);
+    const [loading, setLoading] = useState(true);
 
     const fetchDashboardData = useCallback(async (silent = false) => {
         if (!silent) setLoading(true);
         try {
-                const [statsRes, apptsRes] = await Promise.allSettled([
-                    axiosInstance.get("/admin/stats"),
-                    axiosInstance.get("/appointments/all")
-                ]);
+            const [statsRes, apptsRes] = await Promise.allSettled([
+                axiosInstance.get("/admin/stats"),
+                axiosInstance.get("/appointments/all"),
+            ]);
 
-                if (statsRes.status === "fulfilled") {
-                    setStats(statsRes.value.data.data);
-                }
-
-                if (apptsRes.status === "fulfilled") {
-                    const allAppts = apptsRes.value.data.data || apptsRes.value.data.appointments || [];
-                    // Sort descending by created date or appointment date
-                    const recent = [...allAppts]
-                        .sort((a, b) => new Date(b.createdAt || b.date) - new Date(a.createdAt || a.date))
-                        .slice(0, 5);
-                    setRecentAppointments(recent);
-                }
-            } catch (error) {
-                console.error("Failed to fetch admin overview data:", error);
-                if (!silent) toast.error("Không thể tải dữ liệu tổng quan");
-            } finally {
-                setLoading(false);
+            if (statsRes.status === "fulfilled") {
+                setStats(statsRes.value.data.data);
             }
+
+            if (apptsRes.status === "fulfilled") {
+                const allAppts = normalizeAppointments(apptsRes.value.data);
+                const recent = [...allAppts]
+                    .sort((a, b) => new Date(b.createdAt || b.appointmentDate || b.date) - new Date(a.createdAt || a.appointmentDate || a.date))
+                    .slice(0, 5);
+                setRecentAppointments(recent);
+                setOverdueAppointmentsCount(allAppts.filter(isAppointmentOverdue).length);
+            } else {
+                setRecentAppointments([]);
+                setOverdueAppointmentsCount(0);
+            }
+        } catch (error) {
+            console.error("Failed to fetch admin overview data:", error);
+            if (!silent) toast.error("Không thể tải dữ liệu tổng quan");
+        } finally {
+            setLoading(false);
+        }
     }, []);
 
-    // On mount + auto-refresh mỗi 60s
     useEffect(() => {
         fetchDashboardData();
         const interval = setInterval(() => fetchDashboardData(true), 60_000);
         return () => clearInterval(interval);
-    }, [fetchDashboardData]);
+    }, [fetchDashboardData, refreshKey]);
 
-    // Refetch khi user quay lại tab
     usePageFocus(useCallback(() => fetchDashboardData(true), [fetchDashboardData]));
 
-    const getStatusBadge = (status) => {
+    const getStatusBadge = (status, appointment) => {
+        if (appointment && isAppointmentOverdue(appointment)) {
+            return (
+                <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-700">
+                    Quá hạn
+                </Badge>
+            );
+        }
+
         const statusConfig = {
             pending: { label: "Chờ xác nhận", variant: "secondary" },
             confirmed: { label: "Đã xác nhận", variant: "default" },
             completed: { label: "Hoàn thành", variant: "outline" },
             cancelled: { label: "Đã hủy", variant: "destructive" },
-        }
-        const config = statusConfig[status] || { label: status, variant: "secondary" }
-        return <Badge variant={config.variant}>{config.label}</Badge>
-    }
+            rescheduled: { label: "Đổi lịch", variant: "secondary" },
+            in_progress: { label: "Đang khám", variant: "default" },
+        };
+        const config = statusConfig[status] || { label: status, variant: "secondary" };
+        return <Badge variant={config.variant}>{config.label}</Badge>;
+    };
 
     if (loading) {
         return (
             <div className="flex h-[50vh] items-center justify-center">
                 <Loader2 className="h-8 w-8 animate-spin text-primary" />
             </div>
-        )
+        );
     }
 
     const statCards = [
@@ -117,7 +143,7 @@ const AdminOverview = () => {
             color: "text-amber-600",
             bgColor: "bg-amber-50",
         },
-    ]
+    ];
 
     return (
         <div className="space-y-6">
@@ -134,7 +160,6 @@ const AdminOverview = () => {
                 </Button>
             </div>
 
-            {/* Stats Cards */}
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
                 {statCards.map((stat) => (
                     <Card key={stat.title} className="stat-card">
@@ -156,8 +181,20 @@ const AdminOverview = () => {
                 ))}
             </div>
 
-            {/* Quick Stats */}
-            <div className="grid gap-4 md:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                <Card className="soft-card">
+                    <CardHeader className="flex flex-row items-center gap-2 pb-2">
+                        <CheckCircle2 className="h-5 w-5 text-green-500" />
+                        <CardTitle className="text-base">Hoàn thành</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="text-3xl font-bold text-green-600">
+                            {stats?.completedAppointments || 0}
+                        </div>
+                        <p className="text-sm text-muted-foreground">lịch hẹn thành công</p>
+                    </CardContent>
+                </Card>
+
                 <Card className="soft-card">
                     <CardHeader className="flex flex-row items-center gap-2 pb-2">
                         <Clock className="h-5 w-5 text-amber-500" />
@@ -173,14 +210,14 @@ const AdminOverview = () => {
 
                 <Card className="soft-card">
                     <CardHeader className="flex flex-row items-center gap-2 pb-2">
-                        <CheckCircle2 className="h-5 w-5 text-green-500" />
-                        <CardTitle className="text-base">Hoàn thành</CardTitle>
+                        <AlertCircle className="h-5 w-5 text-orange-500" />
+                        <CardTitle className="text-base">Quá hạn</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <div className="text-3xl font-bold text-green-600">
-                            {stats?.completedAppointments || 0}
+                        <div className="text-3xl font-bold text-orange-600">
+                            {overdueAppointmentsCount}
                         </div>
-                        <p className="text-sm text-muted-foreground">lịch hẹn thành công</p>
+                        <p className="text-sm text-muted-foreground">lịch hẹn đã quá giờ</p>
                     </CardContent>
                 </Card>
 
@@ -198,7 +235,6 @@ const AdminOverview = () => {
                 </Card>
             </div>
 
-            {/* Recent Appointments & Quick Actions */}
             <div className="grid gap-6 lg:grid-cols-3">
                 <Card className="soft-card lg:col-span-2">
                     <CardHeader>
@@ -207,15 +243,15 @@ const AdminOverview = () => {
                     </CardHeader>
                     <CardContent>
                         {recentAppointments.length === 0 ? (
-                            <p className="text-center text-muted-foreground py-8">
+                            <p className="py-8 text-center text-muted-foreground">
                                 Chưa có lịch hẹn nào
                             </p>
                         ) : (
                             <div className="space-y-4">
                                 {recentAppointments.map((apt) => {
-                                    const patientName = apt.patientId?.fullName || "—";
-                                    const doctorName = apt.doctorId?.userId?.fullName || "—";
-                                    const serviceName = apt.serviceId?.name || "—";
+                                    const patientName = apt.patientId?.fullName || "-";
+                                    const doctorName = apt.doctorId?.userId?.fullName || "-";
+                                    const serviceName = apt.serviceId?.name || "-";
                                     const date = apt.appointmentDate || apt.date;
                                     const time = apt.startTime || apt.timeSlot;
 
@@ -232,16 +268,16 @@ const AdminOverview = () => {
                                             </div>
                                             <div className="space-y-1 sm:text-right">
                                                 <p className="text-sm font-medium">
-                                                    {date ? new Date(date).toLocaleDateString("vi-VN") : "—"} - {time || "—"}
+                                                    {date ? new Date(date).toLocaleDateString("vi-VN") : "-"} - {time || "-"}
                                                 </p>
-                                                {getStatusBadge(apt.status)}
+                                                {getStatusBadge(apt.status, apt)}
                                             </div>
                                         </div>
-                                    )
+                                    );
                                 })}
                             </div>
                         )}
-                        <Button variant="outline" className="w-full mt-4" asChild>
+                        <Button variant="outline" className="mt-4 w-full" asChild>
                             <Link to="/admin/appointments">Xem tất cả lịch hẹn</Link>
                         </Button>
                     </CardContent>

@@ -21,14 +21,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -57,6 +49,8 @@ import {
 import axiosInstance from "@/services/axiosInstance";
 import { useAuth } from "@/context/AuthContext";
 import { usePageFocus } from "@/hooks/usePageFocus";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
+import { isAppointmentOverdue } from "@/utils/appointmentStatus";
 
 // Returns Monday of the week containing `date`
 function getWeekStart(date = new Date()) {
@@ -81,11 +75,26 @@ function isoDate(date) {
   return `${year}-${month}-${day}`;
 }
 
+function scheduleWeekKey(weekStart) {
+  if (!weekStart) return null;
+  if (weekStart instanceof Date) return isoDate(weekStart);
+  if (typeof weekStart === "string" && /^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {
+    return weekStart;
+  }
+  return isoDate(new Date(weekStart));
+}
+
 const DAY_LABELS = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "CN"];
+
+const DOCTOR_ACTIONABLE_STATUSES = ["pending", "confirmed", "rescheduled", "in_progress"];
+
+const isDoctorActionableAppointment = (appointment) =>
+  DOCTOR_ACTIONABLE_STATUSES.includes(appointment?.status) && !isAppointmentOverdue(appointment);
 
 export default function DoctorSchedulePage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const refreshKey = useRealtimeRefresh(["appointment:changed", "schedule:changed", "slots:changed", "exam-result:changed"]);
   const [weekStart, setWeekStart] = useState(() => getWeekStart());
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -108,24 +117,24 @@ export default function DoctorSchedulePage() {
   // Schedule management state
   const [schedules, setSchedules] = useState([]);
   const [schedulesLoading, setSchedulesLoading] = useState(false);
-  const [doctorProfileId, setDoctorProfileId] = useState(null);
+  const [doctorUserId, setDoctorUserId] = useState(null);
 
   const DAY_OF_WEEK_LABELS = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
 
   const fetchSchedules = async (start = weekStart) => {
     setSchedulesLoading(true);
     try {
-      let did = doctorProfileId;
+      let did = user?._id || user?.id || doctorUserId;
       if (!did) {
         const profileRes = await axiosInstance.get("/doctors/profile/me");
         const profile = profileRes.data.data;
-        did = profile?.userId?._id || profile?.userId || profile?._id;
-        setDoctorProfileId(did);
+        did = profile?.userId?._id || profile?.userId;
+        setDoctorUserId(did);
       }
       if (!did) { setSchedulesLoading(false); return; }
       
       // Fetch schedules for the specific week
-      const res = await axiosInstance.get(`/schedules/doctor/${did}?weekStart=${isoDate(start)}`);
+      const res = await axiosInstance.get(`/schedules/doctor/${did}?weekStart=${scheduleWeekKey(start)}`);
       setSchedules(res.data.data || res.data.schedules || res.data || []);
     } catch (err) {
       console.error("Failed to fetch schedules:", err);
@@ -196,18 +205,19 @@ export default function DoctorSchedulePage() {
     fetchAppointments(weekStart);
     fetchSchedules(weekStart);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [weekStart]);
+  }, [weekStart, refreshKey, user]);
 
   useEffect(() => {
     fetchAllAppointments();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [user, refreshKey]);
 
   // Refetch lịch hẹn khi user quay lại tab
   usePageFocus(useCallback(() => {
     fetchAppointments(weekStart);
     fetchAllAppointments();
-  }, [weekStart]));
+    fetchSchedules(weekStart);
+  }, [weekStart, user, doctorUserId]));
 
   const prevWeek = () => {
     const d = new Date(weekStart);
@@ -294,7 +304,15 @@ export default function DoctorSchedulePage() {
     }
   };
 
-  const getStatusBadge = (status) => {
+  const getStatusBadge = (status, appointment) => {
+    if (appointment && isAppointmentOverdue(appointment)) {
+      return (
+        <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-200">
+          Quá hạn
+        </Badge>
+      );
+    }
+
     const map = {
       pending: "bg-yellow-50 text-yellow-700 border-yellow-200",
       confirmed: "bg-blue-50 text-blue-700 border-blue-200",
@@ -324,31 +342,114 @@ export default function DoctorSchedulePage() {
   const filteredTotal = appointments.filter(
     (a) => filter === "all" || a.status === filter
   ).length;
+  const isTodayAppointment = (appointment) => {
+    const d = new Date(appointment.appointmentDate || appointment.date);
+    return !isNaN(d.getTime()) && isoDate(d) === todayStr;
+  };
+  const sortByAppointmentTime = (a, b) =>
+    (a.startTime || a.timeSlot || "").localeCompare(b.startTime || b.timeSlot || "");
+  const todayAppointments = appointments
+    .filter(isTodayAppointment)
+    .sort(sortByAppointmentTime);
+  const todayActionableCount = todayAppointments.filter(isDoctorActionableAppointment).length;
+  const actionableAllCount = allAppointments.filter(isDoctorActionableAppointment).length;
+  const openAppointmentDetail = (appointment) => {
+    setSelectedAppt(appointment);
+    setShowDetail(true);
+    fetchPatientHistory(appointment.patientId?._id || appointment.patientId);
+  };
+  const renderAppointmentActions = (appointment) => (
+    <div className="flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
+      {(appointment.status === "pending" || appointment.status === "rescheduled") && !isAppointmentOverdue(appointment) && (
+        <Button size="sm" onClick={() => handleStatusChange(appointment._id, "confirmed")} disabled={updatingId === appointment._id}>
+          {updatingId === appointment._id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <CheckCircle className="mr-1 h-3 w-3" />}
+          {appointment.status === "rescheduled" ? "Xác nhận lại" : "Xác nhận"}
+        </Button>
+      )}
+      {appointment.status === "confirmed" && !isAppointmentOverdue(appointment) && (
+        <Button size="sm" variant="secondary" className="bg-blue-100 text-blue-700 hover:bg-blue-200" onClick={() => handleKham(appointment._id)} disabled={updatingId === appointment._id}>
+          {updatingId === appointment._id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Stethoscope className="mr-1 h-3 w-3" />}
+          Khám
+        </Button>
+      )}
+      {appointment.status === "in_progress" && (
+        <Button size="sm" variant="secondary" className="bg-green-100 text-green-700 hover:bg-green-200" onClick={() => handleStatusChange(appointment._id, "completed")} disabled={updatingId === appointment._id}>
+          {updatingId === appointment._id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <CheckCircle className="mr-1 h-3 w-3" />}
+          Hoàn thành
+        </Button>
+      )}
+      <Button variant="outline" size="sm" onClick={() => openAppointmentDetail(appointment)}>
+        <Eye className="mr-1 h-3 w-3" />
+        Chi tiết
+      </Button>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
-      <Tabs defaultValue="today">
-        <TabsList>
-          <TabsTrigger value="today" className="gap-1.5 text-primary font-bold">
+      <div className="page-heading">
+        <div>
+          <p className="text-sm font-medium text-primary">Quản lý khám bệnh</p>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Lịch hẹn</h1>
+          <p className="mt-1 text-muted-foreground">
+            Theo dõi lịch khám, xử lý trạng thái hẹn và xem ca làm việc được phân công.
+          </p>
+        </div>
+        <Button variant="outline" onClick={() => {
+          fetchAppointments(weekStart);
+          fetchAllAppointments();
+          fetchSchedules(weekStart);
+        }}>
+          Cập nhật dữ liệu
+        </Button>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card className="stat-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Hôm nay</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-primary">{todayActionableCount}</div>
+            <p className="mt-1 text-xs text-muted-foreground">lịch hôm nay cần xử lý</p>
+          </CardContent>
+        </Card>
+        <Card className="stat-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Cần xử lý</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-yellow-600">{actionableAllCount}</div>
+            <p className="mt-1 text-xs text-muted-foreground">lịch chưa quá hạn cần theo dõi</p>
+          </CardContent>
+        </Card>
+        <Card className="stat-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Tuần này</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{totalThisWeek}</div>
+            <p className="mt-1 text-xs text-muted-foreground">{filteredTotal} lịch theo bộ lọc</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Tabs defaultValue="today" className="space-y-4">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 sm:w-auto sm:grid-cols-4">
+          <TabsTrigger value="today" className="gap-1.5">
             <Calendar className="h-4 w-4" />
-            Lịch hôm nay
-            {appointments.filter(a => {
-              const d = new Date(a.appointmentDate || a.date);
-              return !isNaN(d.getTime()) && isoDate(d) === todayStr;
-            }).length > 0 && (
+            Lịch hẹn hôm nay
+            {todayActionableCount > 0 && (
               <Badge variant="destructive" className="ml-1 h-5 min-w-5 flex items-center justify-center p-0 text-[10px]">
-                {appointments.filter(a => {
-                  const d = new Date(a.appointmentDate || a.date);
-                  return !isNaN(d.getTime()) && isoDate(d) === todayStr;
-                }).length}
+                {todayActionableCount}
               </Badge>
             )}
           </TabsTrigger>
           <TabsTrigger value="all" className="gap-1.5">
             Tất cả lịch hẹn
-            {allAppointments.filter(a => ["pending", "confirmed", "rescheduled"].includes(a.status)).length > 0 && (
+            {actionableAllCount > 0 && (
               <span className="ml-1 rounded-full bg-yellow-100 text-yellow-700 px-1.5 py-0.5 text-xs font-bold">
-                {allAppointments.filter(a => ["pending", "confirmed", "rescheduled"].includes(a.status)).length}
+                {actionableAllCount}
               </span>
             )}
           </TabsTrigger>
@@ -356,13 +457,13 @@ export default function DoctorSchedulePage() {
           <TabsTrigger value="schedules">Ca làm việc</TabsTrigger>
         </TabsList>
 
-        {/* ── Tab: Lịch hôm nay (Dạng bảng) ── */}
-        <TabsContent value="today" className="space-y-4 mt-4">
+        {/* ── Tab: Lịch hẹn hôm nay ── */}
+        <TabsContent value="today" className="space-y-4 mt-0">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight">Lịch khám hôm nay</h1>
+              <h2 className="text-xl font-bold tracking-tight">Lịch hẹn hôm nay</h2>
               <p className="text-muted-foreground text-sm">
-                Danh sách các cuộc hẹn trong ngày {new Date().toLocaleDateString("vi-VN")}
+                {todayActionableCount} lịch cần xử lý trong ngày {new Date().toLocaleDateString("vi-VN")}
               </p>
             </div>
             <Button variant="outline" size="sm" onClick={() => fetchAppointments(weekStart)} disabled={loading}>
@@ -370,99 +471,67 @@ export default function DoctorSchedulePage() {
             </Button>
           </div>
 
-          <Card>
-            <CardContent className="p-0">
-              <div className="rounded-md border overflow-hidden">
-                <Table>
-                  <TableHeader className="bg-muted/50">
-                    <TableRow>
-                      <TableHead className="w-[200px]">Bệnh nhân</TableHead>
-                      <TableHead>Dịch vụ</TableHead>
-                      <TableHead>Thời gian</TableHead>
-                      <TableHead>Trạng thái</TableHead>
-                      <TableHead className="text-right">Thao tác</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(() => {
-                      const todayList = appointments
-                        .filter(a => {
-                          const d = new Date(a.appointmentDate || a.date);
-                          return !isNaN(d.getTime()) && isoDate(d) === todayStr;
-                        })
-                        .sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
+          {todayAppointments.length === 0 ? (
+            <Card>
+              <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+                <Calendar className="h-12 w-12 text-muted-foreground mb-4" />
+                <p className="text-lg font-medium">Không có lịch hẹn cần xử lý hôm nay</p>
+                <p className="text-sm text-muted-foreground mt-1">Các lịch hoàn thành, đã hủy hoặc quá hạn không được tính vào số cần xử lý.</p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-3">
+              {todayAppointments.map((appt) => {
+                const patientName = appt.patientId?.fullName || appt.patientName || "Bệnh nhân";
+                const patientPhone = appt.patientId?.phone || "";
+                const serviceName = appt.serviceId?.name || appt.serviceName || "Dịch vụ";
+                const apptTime = appt.startTime || appt.timeSlot || "Chưa có giờ";
+                const note = appt.notes || appt.note;
 
-                      if (todayList.length === 0) return (
-                        <TableRow>
-                          <TableCell colSpan={5} className="h-32 text-center text-muted-foreground">
-                            Không có lịch hẹn nào cho hôm nay
-                          </TableCell>
-                        </TableRow>
-                      );
-
-                      return todayList.map((appt) => (
-                        <TableRow key={appt._id} className="hover:bg-muted/30 cursor-pointer" onClick={() => {
-                          setSelectedAppt(appt);
-                          setShowDetail(true);
-                          fetchPatientHistory(appt.patientId?._id || appt.patientId);
-                        }}>
-                          <TableCell className="font-medium">
-                            <div>
-                              <p>{appt.patientId?.fullName || appt.patientName || "Bệnh nhân"}</p>
-                              <p className="text-xs text-muted-foreground font-normal">{appt.patientId?.phone || ""}</p>
+                return (
+                  <Card
+                    key={appt._id}
+                    className={`cursor-pointer transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md ${isAppointmentOverdue(appt) ? "border-orange-200 bg-orange-50/40" : ""}`}
+                    onClick={() => openAppointmentDetail(appt)}
+                  >
+                    <CardContent className="p-4">
+                      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="flex gap-4">
+                          <div className="flex h-14 w-16 shrink-0 flex-col items-center justify-center rounded-md bg-primary/10 text-primary">
+                            <Clock className="h-4 w-4" />
+                            <span className="mt-1 text-sm font-bold">{apptTime}</span>
+                          </div>
+                          <div className="min-w-0 space-y-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="font-semibold">{patientName}</h3>
+                              {getStatusBadge(appt.status, appt)}
                             </div>
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant="outline" className="font-normal bg-primary/5">
-                              {appt.serviceId?.name || appt.serviceName || "Dịch vụ"}
-                            </Badge>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-1.5">
-                              <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-                              <span className="font-semibold text-primary">{appt.startTime || appt.timeSlot}</span>
+                            <div className="flex flex-wrap gap-3 text-sm text-muted-foreground">
+                              {patientPhone && (
+                                <span className="flex items-center gap-1">
+                                  <Phone className="h-3.5 w-3.5" />
+                                  {patientPhone}
+                                </span>
+                              )}
+                              <span className="flex items-center gap-1">
+                                <Stethoscope className="h-3.5 w-3.5" />
+                                {serviceName}
+                              </span>
                             </div>
-                          </TableCell>
-                          <TableCell>
-                            {getStatusBadge(appt.status)}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <div className="flex justify-end gap-2" onClick={e => e.stopPropagation()}>
-                              {(appt.status === "pending" || appt.status === "rescheduled") && (
-                                <Button size="sm" className="h-8" onClick={() => handleStatusChange(appt._id, "confirmed")} disabled={updatingId === appt._id}>
-                                  Xác nhận
-                                </Button>
-                              )}
-                              {appt.status === "confirmed" && (
-                                <Button size="sm" variant="secondary" className="h-8 bg-blue-100 text-blue-700 hover:bg-blue-200" onClick={() => handleKham(appt._id)} disabled={updatingId === appt._id}>
-                                  Khám
-                                </Button>
-                              )}
-                              {appt.status === "in_progress" && (
-                                <Button size="sm" variant="secondary" className="h-8 bg-green-100 text-green-700 hover:bg-green-200" onClick={() => handleStatusChange(appt._id, "completed")} disabled={updatingId === appt._id}>
-                                  Hoàn thành
-                                </Button>
-                              )}
-                              <Button variant="ghost" size="sm" className="h-8" onClick={() => {
-                                setSelectedAppt(appt);
-                                setShowDetail(true);
-                                fetchPatientHistory(appt.patientId?._id || appt.patientId);
-                              }}>
-                                Chi tiết
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ));
-                    })()}
-                  </TableBody>
-                </Table>
-              </div>
-            </CardContent>
-          </Card>
+                            {note && <p className="line-clamp-2 text-sm text-muted-foreground">Ghi chú: {note}</p>}
+                          </div>
+                        </div>
+                        {renderAppointmentActions(appt)}
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </TabsContent>
 
-        {/* ── Tab: Tất cả lịch hẹn (Dạng bảng) ── */}
+        {/* ── Tab: Tất cả lịch hẹn ── */}
         <TabsContent value="all" className="space-y-4 mt-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -492,109 +561,83 @@ export default function DoctorSchedulePage() {
             </div>
           </div>
 
-          <Card>
-            <CardContent className="p-0">
-              {allLoading ? (
-                <div className="flex h-[40vh] items-center justify-center">
-                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                </div>
-              ) : (() => {
-                const filtered = allAppointments
-                  .filter(a => allFilter === "all" || a.status === allFilter)
-                  .sort((a, b) => new Date(b.appointmentDate || b.date) - new Date(a.appointmentDate || a.date));
+          {allLoading ? (
+            <div className="flex h-[40vh] items-center justify-center">
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            </div>
+          ) : (() => {
+            const filtered = allAppointments
+              .filter(a => allFilter === "all" || a.status === allFilter)
+              .sort((a, b) => new Date(b.appointmentDate || b.date) - new Date(a.appointmentDate || a.date));
 
-                if (filtered.length === 0) return (
-                  <div className="flex flex-col items-center justify-center py-12">
-                    <Calendar className="h-12 w-12 text-muted-foreground mb-4" />
-                    <p className="text-lg font-medium">Không có lịch hẹn</p>
-                    <p className="text-muted-foreground text-sm mt-1">Không tìm thấy dữ liệu phù hợp</p>
-                  </div>
-                );
+            if (filtered.length === 0) return (
+              <Card>
+                <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+                  <Calendar className="h-12 w-12 text-muted-foreground mb-4" />
+                  <p className="text-lg font-medium">Không có lịch hẹn</p>
+                  <p className="text-muted-foreground text-sm mt-1">Không tìm thấy dữ liệu phù hợp</p>
+                </CardContent>
+              </Card>
+            );
 
-                return (
-                  <div className="rounded-md border overflow-hidden">
-                    <Table>
-                      <TableHeader className="bg-muted/50">
-                        <TableRow>
-                          <TableHead className="w-[200px]">Bệnh nhân</TableHead>
-                          <TableHead>Dịch vụ</TableHead>
-                          <TableHead>Ngày giờ</TableHead>
-                          <TableHead>Trạng thái</TableHead>
-                          <TableHead className="text-right">Thao tác</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {filtered.map((appt) => {
-                          const apptDate = new Date(appt.appointmentDate || appt.date);
-                          const isToday = isoDate(apptDate) === todayStr;
-                          
-                          return (
-                            <TableRow 
-                              key={appt._id} 
-                              className={`hover:bg-muted/30 cursor-pointer ${isToday ? "bg-primary/5" : ""}`}
-                              onClick={() => {
-                                setSelectedAppt(appt);
-                                setShowDetail(true);
-                                fetchPatientHistory(appt.patientId?._id || appt.patientId);
-                              }}
-                            >
-                              <TableCell className="font-medium">
-                                <div>
-                                  <p>{appt.patientId?.fullName || appt.patientName || "Bệnh nhân"}</p>
-                                  <p className="text-xs text-muted-foreground font-normal">{appt.patientId?.phone || ""}</p>
-                                </div>
-                              </TableCell>
-                              <TableCell>
-                                <Badge variant="outline" className="font-normal">
-                                  {appt.serviceId?.name || appt.serviceName || "Dịch vụ"}
-                                </Badge>
-                              </TableCell>
-                              <TableCell>
-                                <div className="text-sm">
-                                  <div className="flex items-center gap-1">
-                                    <Calendar className="h-3 w-3 text-muted-foreground" />
-                                    <span>{apptDate.toLocaleDateString("vi-VN")}</span>
-                                  </div>
-                                  <div className="flex items-center gap-1 mt-1 text-primary font-medium">
-                                    <Clock className="h-3 w-3" />
-                                    <span>{appt.startTime || appt.timeSlot}</span>
-                                  </div>
-                                </div>
-                              </TableCell>
-                              <TableCell>
-                                {getStatusBadge(appt.status)}
-                              </TableCell>
-                              <TableCell className="text-right">
-                                <div className="flex justify-end gap-2" onClick={e => e.stopPropagation()}>
-                                  {(appt.status === "pending" || appt.status === "rescheduled") && (
-                                    <Button size="sm" className="h-8" onClick={() => handleStatusChange(appt._id, "confirmed")} disabled={updatingId === appt._id}>
-                                      Xác nhận
-                                    </Button>
-                                  )}
-                                  {appt.status === "confirmed" && (
-                                    <Button size="sm" variant="secondary" className="h-8 bg-blue-100 text-blue-700 hover:bg-blue-200" onClick={() => handleKham(appt._id)} disabled={updatingId === appt._id}>
-                                      Khám
-                                    </Button>
-                                  )}
-                                  <Button variant="ghost" size="sm" className="h-8" onClick={() => {
-                                    setSelectedAppt(appt);
-                                    setShowDetail(true);
-                                    fetchPatientHistory(appt.patientId?._id || appt.patientId);
-                                  }}>
-                                    <Eye className="h-4 w-4" />
-                                  </Button>
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
-                  </div>
-                );
-              })()}
-            </CardContent>
-          </Card>
+            return (
+              <div className="grid gap-3">
+                {filtered.map((appt) => {
+                  const apptDate = new Date(appt.appointmentDate || appt.date);
+                  const isToday = isoDate(apptDate) === todayStr;
+                  const patientName = appt.patientId?.fullName || appt.patientName || "Bệnh nhân";
+                  const patientPhone = appt.patientId?.phone || "";
+                  const serviceName = appt.serviceId?.name || appt.serviceName || "Dịch vụ";
+                  const apptTime = appt.startTime || appt.timeSlot || "Chưa có giờ";
+
+                  return (
+                    <Card
+                      key={appt._id}
+                      className={`cursor-pointer transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md ${isToday ? "border-primary/30 bg-primary/5" : ""}`}
+                      onClick={() => openAppointmentDetail(appt)}
+                    >
+                      <CardContent className="p-4">
+                        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                          <div className="grid gap-3 sm:grid-cols-[140px_1fr]">
+                            <div className="rounded-md bg-muted/60 p-3 text-sm">
+                              <div className="flex items-center gap-1 font-medium">
+                                <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                                {Number.isNaN(apptDate.getTime()) ? "Chưa có ngày" : apptDate.toLocaleDateString("vi-VN")}
+                              </div>
+                              <div className="mt-1 flex items-center gap-1 text-primary font-semibold">
+                                <Clock className="h-3.5 w-3.5" />
+                                {apptTime}
+                              </div>
+                              {isToday && <Badge className="mt-2" variant="secondary">Hôm nay</Badge>}
+                            </div>
+                            <div className="min-w-0 space-y-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="font-semibold">{patientName}</h3>
+                                {getStatusBadge(appt.status, appt)}
+                              </div>
+                              <div className="flex flex-wrap gap-3 text-sm text-muted-foreground">
+                                {patientPhone && (
+                                  <span className="flex items-center gap-1">
+                                    <Phone className="h-3.5 w-3.5" />
+                                    {patientPhone}
+                                  </span>
+                                )}
+                                <span className="flex items-center gap-1">
+                                  <Stethoscope className="h-3.5 w-3.5" />
+                                  {serviceName}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                          {renderAppointmentActions(appt)}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </TabsContent>
 
         <TabsContent value="appointments" className="space-y-6">
@@ -774,7 +817,7 @@ export default function DoctorSchedulePage() {
                                       : ""}
                                   </CardDescription>
                                 </div>
-                                {getStatusBadge(appointment.status)}
+                                {getStatusBadge(appointment.status, appointment)}
                               </div>
                             </CardHeader>
                             <CardContent className="pb-3">
@@ -809,7 +852,7 @@ export default function DoctorSchedulePage() {
                                     className="mt-3 flex gap-2"
                                     onClick={(e) => e.stopPropagation()}
                                   >
-                                    {(appointment.status === "pending" || appointment.status === "rescheduled") && (
+                                    {(appointment.status === "pending" || appointment.status === "rescheduled") && !isAppointmentOverdue(appointment) && (
                                       <Button
                                         size="sm"
                                         onClick={() => handleStatusChange(appointment._id, "confirmed")}
@@ -819,7 +862,7 @@ export default function DoctorSchedulePage() {
                                         {appointment.status === "rescheduled" ? "Xác nhận lại" : "Xác nhận"}
                                       </Button>
                                     )}
-                                    {appointment.status === "confirmed" && (
+                                    {appointment.status === "confirmed" && !isAppointmentOverdue(appointment) && (
                                       <Button
                                         size="sm"
                                         variant="outline"
@@ -872,7 +915,7 @@ export default function DoctorSchedulePage() {
                   <ChevronRight className="h-4 w-4" />
                 </Button>
               </div>
-              <Button variant="outline" size="sm" className="h-9" onClick={fetchSchedules} disabled={schedulesLoading}>
+              <Button variant="outline" size="sm" className="h-9" onClick={() => fetchSchedules(weekStart)} disabled={schedulesLoading}>
                 {schedulesLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Làm mới"}
               </Button>
             </div>
@@ -891,11 +934,15 @@ export default function DoctorSchedulePage() {
                     const dayIdx = dayNum === 0 ? 6 : dayNum - 1; // Align with DAY_LABELS [Mon...Sun]
                     
                     // Filter schedules for this specific day AND current weekStart
-                    const daySchedules = schedules.filter(s => {
-                      const isSameWeek = isoDate(new Date(s.weekStart)) === isoDate(weekStart);
-                      const isSameDay = s.dayOfWeek === dayNum;
+                    const currentWeekKey = scheduleWeekKey(weekStart);
+                    const matchingSchedules = schedules.filter((s) => {
+                      const scheduleWeek = scheduleWeekKey(s.weekStart);
+                      const isSameWeek = scheduleWeek === currentWeekKey || scheduleWeek === null;
+                      const isSameDay = Number(s.dayOfWeek) === dayNum;
                       return isSameWeek && isSameDay;
                     });
+                    const specificSchedules = matchingSchedules.filter((s) => scheduleWeekKey(s.weekStart) === currentWeekKey);
+                    const daySchedules = specificSchedules.length > 0 ? specificSchedules : matchingSchedules;
 
                     const isToday = isoDate(dayDate) === todayStr;
 
@@ -1018,7 +1065,7 @@ export default function DoctorSchedulePage() {
                 </div>
                 <div className="p-3 border rounded-lg">
                   <p className="text-muted-foreground mb-1">Trạng thái</p>
-                  {getStatusBadge(selectedAppt.status)}
+                  {getStatusBadge(selectedAppt.status, selectedAppt)}
                 </div>
               </div>
 
@@ -1034,7 +1081,7 @@ export default function DoctorSchedulePage() {
               {selectedAppt.status !== "completed" &&
                 selectedAppt.status !== "cancelled" && (
                   <div className="flex gap-2 pt-2">
-                    {(selectedAppt.status === "pending" || selectedAppt.status === "rescheduled") && (
+                    {(selectedAppt.status === "pending" || selectedAppt.status === "rescheduled") && !isAppointmentOverdue(selectedAppt) && (
                       <Button
                         className="flex-1"
                         onClick={() => handleStatusChange(selectedAppt._id, "confirmed")}
@@ -1044,7 +1091,7 @@ export default function DoctorSchedulePage() {
                         {selectedAppt.status === "rescheduled" ? "Xác nhận lại lịch đổi" : "Xác nhận lịch hẹn"}
                       </Button>
                     )}
-                    {selectedAppt.status === "confirmed" && (
+                    {selectedAppt.status === "confirmed" && !isAppointmentOverdue(selectedAppt) && (
                       <Button
                         className="flex-1"
                         variant="secondary"

@@ -1,9 +1,32 @@
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
+import { OAuth2Client } from "google-auth-library";
 import User from "../user/user.model.js";
 import Patient from "../patient/patient.model.js";
 import { generateAccessToken, generateRefreshToken } from "../../utils/generateToken.js";
 import { sendEmail } from "../../utils/sendEmail.js";
+
+const buildAuthPayload = async (user) => {
+    const accessToken = generateAccessToken(user._id, user.role);
+    const refreshToken = generateRefreshToken(user._id);
+
+    user.refreshToken = refreshToken;
+    await user.save();
+
+    return {
+        user: {
+            id: user._id,
+            fullName: user.fullName,
+            email: user.email,
+            phone: user.phone,
+            avatar: user.avatar,
+            role: user.role,
+            updatedAt: user.updatedAt,
+        },
+        accessToken,
+        refreshToken,
+    };
+};
 
 export const register = async (userData) => {
     const { fullName, email, password, phone } = userData;
@@ -19,17 +42,7 @@ export const register = async (userData) => {
 
     await Patient.create({ userId: user._id });
 
-    const accessToken = generateAccessToken(user._id, user.role);
-    const refreshToken = generateRefreshToken(user._id);
-
-    user.refreshToken = refreshToken;
-    await user.save();
-
-    return {
-        user: { id: user._id, fullName: user.fullName, email: user.email, role: user.role },
-        accessToken,
-        refreshToken,
-    };
+    return buildAuthPayload(user);
 };
 
 export const login = async (email, password) => {
@@ -47,17 +60,64 @@ export const login = async (email, password) => {
         throw err;
     }
 
-    const accessToken = generateAccessToken(user._id, user.role);
-    const refreshToken = generateRefreshToken(user._id);
+    return buildAuthPayload(user);
+};
 
-    user.refreshToken = refreshToken;
-    await user.save();
+export const loginWithGoogle = async (idToken) => {
+    if (!process.env.GOOGLE_CLIENT_ID) {
+        const err = new Error("Google login is not configured");
+        err.statusCode = 500;
+        throw err;
+    }
 
-    return {
-        user: { id: user._id, fullName: user.fullName, email: user.email, role: user.role },
-        accessToken,
-        refreshToken,
-    };
+    if (!idToken) {
+        const err = new Error("Google token is required");
+        err.statusCode = 400;
+        throw err;
+    }
+
+    let payload;
+    try {
+        const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+        const ticket = await googleClient.verifyIdToken({
+            idToken,
+            audience: process.env.GOOGLE_CLIENT_ID,
+        });
+        payload = ticket.getPayload();
+    } catch {
+        const err = new Error("Google token không hợp lệ");
+        err.statusCode = 401;
+        throw err;
+    }
+
+    if (!payload?.email || payload.email_verified === false) {
+        const err = new Error("Không thể xác thực email Google");
+        err.statusCode = 401;
+        throw err;
+    }
+
+    let user = await User.findOne({ email: payload.email });
+
+    if (!user) {
+        user = await User.create({
+            fullName: payload.name || payload.email.split("@")[0],
+            email: payload.email,
+            password: crypto.randomBytes(24).toString("hex"),
+            phone: "",
+            role: "patient",
+            avatar: payload.picture,
+        });
+
+        await Patient.create({ userId: user._id });
+    }
+
+    if (user.isActive === false) {
+        const err = new Error("Tài khoản đã bị vô hiệu hoá");
+        err.statusCode = 403;
+        throw err;
+    }
+
+    return buildAuthPayload(user);
 };
 
 export const refresh = async (refreshToken) => {

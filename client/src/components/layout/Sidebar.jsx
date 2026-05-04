@@ -26,7 +26,10 @@ import {
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import axiosInstance from "@/services/axiosInstance";
-import { getAvatarUrl } from "@/utils/getAvatarUrl";
+import { ToothIcon } from "@/components/Dentacarelogo";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
+import UserAvatar from "@/components/common/UserAvatar";
+import { isAppointmentOverdue } from "@/utils/appointmentStatus";
 
 // ── Nav item definitions ──────────────────────────────────────────
 const patientNavItems = [
@@ -56,30 +59,19 @@ const adminNavItems = [
   { title: "Báo cáo",         href: "/admin/reports",       icon: BarChart },
 ];
 
-// ── Logo SVG ────────────────────────────────────────────────────
-const LogoIcon = () => (
-  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-4 w-4"
-    >
-      <path d="M12 2a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-      <path d="M12 19v3" />
-    </svg>
-  </div>
-);
+const PATIENT_ACTIVE_APPOINTMENT_STATUSES = new Set([
+  "pending",
+  "confirmed",
+  "rescheduled",
+  "in_progress",
+]);
 
+// ── Logo SVG ────────────────────────────────────────────────────
 // ── Main Sidebar Component ───────────────────────────────────────
 export default function Sidebar() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const refreshKey = useRealtimeRefresh(["appointment:changed"]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
@@ -89,6 +81,13 @@ export default function Sidebar() {
       : user?.role === "doctor"
       ? doctorNavItems
       : patientNavItems;
+
+  const dashboardHref =
+    user?.role === "admin"
+      ? "/admin/dashboard"
+      : user?.role === "doctor"
+      ? "/doctor/dashboard"
+      : "/patient/dashboard";
 
   // Profile route theo role
   const profileHref =
@@ -107,13 +106,15 @@ export default function Sidebar() {
           const list = res.data.data || res.data.appointments || [];
           // Đếm lịch hẹn còn active: pending, confirmed, rescheduled
           const active = Array.isArray(list)
-            ? list.filter(a => ["pending", "confirmed", "rescheduled"].includes(a.status))
+            ? list.filter((a) => PATIENT_ACTIVE_APPOINTMENT_STATUSES.has(a.status) && !isAppointmentOverdue(a))
             : [];
           setPendingCount(active.length);
         })
         .catch(console.error);
+    } else {
+      setPendingCount(0);
     }
-  }, [user]);
+  }, [user, refreshKey]);
 
   const handleLogout = () => {
     setUserMenuOpen(false);
@@ -139,14 +140,15 @@ export default function Sidebar() {
     <div className="flex h-full flex-col">
       {/* Logo */}
       <div className="flex h-16 shrink-0 items-center gap-2 border-b px-5">
-        <button
-          onClick={() => { setMobileOpen(false); window.location.reload(); }}
+        <Link
+          to={dashboardHref}
+          onClick={() => setMobileOpen(false)}
           className="flex min-w-0 items-center gap-3 rounded-lg transition-opacity hover:opacity-85"
-          aria-label="Tải lại trang"
+          aria-label="Về dashboard"
         >
-          <LogoIcon />
+          <ToothIcon className="h-8 w-8 shrink-0 text-[#338B9C]" />
           <span className="truncate text-lg font-bold text-foreground">DentaCare</span>
-        </button>
+        </Link>
       </div>
 
       {/* Nav Links */}
@@ -195,10 +197,13 @@ export default function Sidebar() {
             <div className="absolute bottom-full left-3 right-3 z-20 mb-2 overflow-hidden rounded-xl border bg-card shadow-xl animate-in slide-in-from-bottom-2 duration-150">
               {/* Header mini */}
               <div className="flex items-center gap-3 px-4 py-3 border-b bg-muted/40">
-                <img
-                  src={getAvatarUrl(user?.avatar, user?.email)}
-                  alt={user?.fullName || "User"}
-                  className="h-8 w-8 rounded-full object-cover shrink-0"
+                <UserAvatar
+                  avatar={user?.avatar}
+                  name={user?.fullName}
+                  email={user?.email}
+                  cacheKey={user?.updatedAt}
+                  size="xs"
+                  className="ring-0"
                 />
                 <div className="min-w-0">
                   <p className="text-sm font-semibold truncate">{user?.fullName}</p>
@@ -242,11 +247,14 @@ export default function Sidebar() {
           aria-expanded={userMenuOpen}
           aria-label="Menu người dùng"
         >
-          <img
-            src={getAvatarUrl(user?.avatar, user?.email)}
-            alt={user?.fullName || "User"}
+          <UserAvatar
+            avatar={user?.avatar}
+            name={user?.fullName}
+            email={user?.email}
+            cacheKey={user?.updatedAt}
+            size="sm"
             className={cn(
-              "h-9 w-9 rounded-full bg-muted object-cover shrink-0 ring-2 transition-all",
+              "bg-muted transition-all",
               userMenuOpen ? "ring-primary" : "ring-transparent group-hover:ring-primary"
             )}
           />
@@ -270,14 +278,15 @@ export default function Sidebar() {
     <>
       {/* ── Mobile Top Bar ─────────────────────────────────────── */}
       <div className="sticky top-0 z-50 flex h-16 items-center justify-between border-b bg-card/95 px-4 shadow-sm backdrop-blur lg:hidden">
-        <button
-          onClick={() => window.location.reload()}
+        <Link
+          to={dashboardHref}
+          onClick={() => setMobileOpen(false)}
           className="flex min-w-0 items-center gap-3 transition-opacity hover:opacity-85"
-          aria-label="Tải lại trang"
+          aria-label="Về dashboard"
         >
-          <LogoIcon />
+          <ToothIcon className="h-8 w-8 shrink-0 text-[#338B9C]" />
           <span className="truncate text-lg font-bold">DentaCare</span>
-        </button>
+        </Link>
         <Button
           variant="ghost"
           size="icon"

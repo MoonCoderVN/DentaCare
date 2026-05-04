@@ -17,6 +17,7 @@ import {
   Download,
   ArrowUpRight,
   RefreshCw,
+  Stethoscope,
 } from "lucide-react";
 import {
   BarChart,
@@ -35,8 +36,10 @@ import {
   AreaChart,
   Area,
 } from "recharts";
+import { AdminPageHeader, AdminStatCard, AdminToolbar, AdminSearchBox, AdminEmptyState, AdminLoadingState } from "@/components/admin/AdminUI";
 import axiosInstance from "@/services/axiosInstance";
 import { toast } from "sonner";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
 
 const COLORS = ["#0088FE", "#00C49F", "#FFBB28", "#FF8042", "#8884D8", "#82CA9D"];
 
@@ -53,6 +56,13 @@ statusLabels.in_progress = "Đang khám";
 const MONTH_NAMES = ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12"];
 
 export default function AdminReportsPage() {
+  const refreshKey = useRealtimeRefresh([
+    "appointment:changed",
+    "service:changed",
+    "doctor:changed",
+    "patient:changed",
+    "exam-result:changed",
+  ]);
   const now = new Date();
 
   // Filters
@@ -122,7 +132,7 @@ export default function AdminReportsPage() {
 
   useEffect(() => {
     fetchData();
-  }, [fetchData]);
+  }, [fetchData, refreshKey]);
 
   // ────────────────────────────────────────────────────
   // Derived chart data
@@ -135,6 +145,9 @@ export default function AdminReportsPage() {
   }));
   const patientGrowth = reportData?.patientGrowth || [];
   const weeklyTrend = reportData?.weeklyTrend || [];
+  const operationalSummary = reportData?.operationalSummary || {};
+  const topDoctors = reportData?.topDoctors || [];
+  const topServices = reportData?.topServices || [];
 
   // Day-by-day chart data (when reportType === "day")
   const dailyData = (reportData?.data || []).map((item) => ({
@@ -148,7 +161,7 @@ export default function AdminReportsPage() {
   }));
 
   // Summary stats
-  const totalRevenue = monthlyAppointments.reduce((s, m) => s + (m.revenue || 0), 0);
+  const totalRevenue = operationalSummary.estimatedRevenue ?? monthlyAppointments.reduce((s, m) => s + (m.revenue || 0), 0);
   const totalAppts = monthlyAppointments.reduce((s, m) => s + (m.count || 0), 0);
   const latestPatients = patientGrowth[patientGrowth.length - 1]?.patients || 0;
   const prevPatients = patientGrowth[patientGrowth.length - 2]?.patients || 0;
@@ -158,6 +171,9 @@ export default function AdminReportsPage() {
   const totalStatusCount = appointmentsByStatus.reduce((s, i) => s + (i.count || 0), 0);
   const completionRate =
     totalStatusCount > 0 ? ((completedCount / totalStatusCount) * 100).toFixed(1) : 0;
+  const cancellationRate = operationalSummary.cancellationRate ?? 0;
+  const topDoctor = topDoctors[0];
+  const topService = topServices[0];
 
   // Export CSV
   const handleExport = () => {
@@ -193,13 +209,12 @@ export default function AdminReportsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-3xl font-bold text-foreground">Báo cáo &amp; Thống kê</h1>
-          <p className="text-muted-foreground">Phân tích dữ liệu hoạt động phòng khám</p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
+      <AdminPageHeader
+        eyebrow="Phân tích vận hành"
+        title="Báo cáo & Thống kê"
+        description="Theo dõi lịch hẹn, doanh thu ước tính và hiệu suất hoạt động phòng khám."
+        action={(
+        <div className="flex flex-wrap items-center gap-2">
           {/* Report type */}
           <Select value={reportType} onValueChange={setReportType}>
             <SelectTrigger className="w-[130px]">
@@ -270,7 +285,8 @@ export default function AdminReportsPage() {
             Xuất CSV
           </Button>
         </div>
-      </div>
+        )}
+      />
 
       {errorMessage && (
         <Card className="border-destructive/30 bg-destructive/5">
@@ -282,7 +298,7 @@ export default function AdminReportsPage() {
 
       {/* Summary Cards */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card>
+        <Card className="stat-card">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Tổng lịch hẹn</CardTitle>
             <Calendar className="h-4 w-4 text-muted-foreground" />
@@ -297,7 +313,7 @@ export default function AdminReportsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="stat-card">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Doanh thu ước tính</CardTitle>
             <DollarSign className="h-4 w-4 text-muted-foreground" />
@@ -311,7 +327,7 @@ export default function AdminReportsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="stat-card">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Bệnh nhân</CardTitle>
             <Users className="h-4 w-4 text-muted-foreground" />
@@ -329,7 +345,7 @@ export default function AdminReportsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="stat-card">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Tỷ lệ hoàn thành</CardTitle>
             <TrendingUp className="h-4 w-4 text-muted-foreground" />
@@ -339,6 +355,41 @@ export default function AdminReportsPage() {
             <div className="text-xs text-muted-foreground">Lịch hẹn hoàn thành thành công</div>
           </CardContent>
         </Card>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <AdminStatCard
+          title="Doanh thu kỳ này"
+          value={formatCurrency(totalRevenue)}
+          description="ước tính từ lịch hoàn thành"
+          icon={DollarSign}
+          color="text-emerald-600"
+          tone="bg-emerald-50"
+        />
+        <AdminStatCard
+          title="Tỷ lệ hủy"
+          value={`${cancellationRate}%`}
+          description={`${operationalSummary.cancelledAppointments || 0} lịch đã hủy`}
+          icon={TrendingUp}
+          color="text-orange-600"
+          tone="bg-orange-50"
+        />
+        <AdminStatCard
+          title="Bác sĩ nhiều lịch nhất"
+          value={topDoctor?.name || "Chưa có"}
+          description={topDoctor ? `${topDoctor.count} lịch hẹn` : "chưa có dữ liệu"}
+          icon={Stethoscope}
+          color="text-blue-600"
+          tone="bg-blue-50"
+        />
+        <AdminStatCard
+          title="Dịch vụ phổ biến"
+          value={topService?.name || "Chưa có"}
+          description={topService ? `${topService.count} lượt đặt` : "chưa có dữ liệu"}
+          icon={BarChart3}
+          color="text-primary"
+          tone="bg-primary/10"
+        />
       </div>
 
       {/* Main Chart: Daily or Monthly */}

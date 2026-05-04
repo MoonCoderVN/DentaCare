@@ -1,6 +1,6 @@
+/* eslint-disable react-refresh/only-export-components */
 // client/src/context/AuthContext.jsx
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
 import axiosInstance from "../services/axiosInstance";
 import decodeToken from "../utils/decodeToken";
 
@@ -44,6 +44,18 @@ export const AuthProvider = ({ children }) => {
     return userData; // caller can switch on userData.role
   }, []);
 
+  const loginWithGoogle = useCallback(async (idToken) => {
+    const response = await axiosInstance.post("/auth/google", { idToken });
+    const { token: newToken, user: userData } = response.data.data;
+
+    localStorage.setItem("token", newToken);
+    setToken(newToken);
+    setUser(userData);
+    axiosInstance.defaults.headers.common["Authorization"] = `Bearer ${newToken}`;
+
+    return userData;
+  }, []);
+
   // ── On mount: validate token from localStorage ──────────────────
   useEffect(() => {
     const initAuth = async () => {
@@ -85,7 +97,7 @@ export const AuthProvider = ({ children }) => {
 
   return (
     <AuthContext.Provider
-      value={{ user, token, role, isAuthenticated, loading, login, logout, setUser }}
+      value={{ user, token, role, isAuthenticated, loading, login, loginWithGoogle, logout, setUser }}
     >
       {children}
     </AuthContext.Provider>

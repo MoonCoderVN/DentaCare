@@ -1,48 +1,117 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import axiosInstance from "../../services/axiosInstance";
-import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
-import { toast } from "sonner";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import DentaCareLogo from "../../components/Dentacarelogo";
+import axiosInstance from "../../services/axiosInstance";
+
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const phonePattern = /^\d{10}$/;
+
+const initialFormData = {
+  fullName: "",
+  email: "",
+  phone: "",
+  password: "",
+  confirmPassword: "",
+};
+
+const validateField = (name, value, formData) => {
+  const trimmedValue = value.trim();
+
+  if (name === "fullName" && !trimmedValue) return "Vui lòng nhập họ và tên";
+
+  if (name === "email") {
+    if (!trimmedValue) return "Vui lòng nhập email";
+    if (!emailPattern.test(trimmedValue)) return "Email không đúng định dạng";
+  }
+
+  if (name === "phone") {
+    if (!trimmedValue) return "Vui lòng nhập số điện thoại";
+    if (!phonePattern.test(trimmedValue)) return "Số điện thoại phải gồm 10 chữ số";
+  }
+
+  if (name === "password") {
+    if (!value) return "Vui lòng nhập mật khẩu";
+    if (value.length < 6) return "Mật khẩu phải có ít nhất 6 ký tự";
+  }
+
+  if (name === "confirmPassword") {
+    if (!value) return "Vui lòng nhập lại mật khẩu";
+    if (value !== formData.password) return "Mật khẩu xác nhận không khớp";
+  }
+
+  return "";
+};
 
 const RegisterPage = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [formData, setFormData] = useState({
-    fullName: "",
-    email: "",
-    phone: "",
-    password: "",
-    confirmPassword: "",
-  });
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [touched, setTouched] = useState({});
+  const [errors, setErrors] = useState({});
+  const [formData, setFormData] = useState(initialFormData);
+
+  const setFieldValue = (name, value) => {
+    const nextFormData = { ...formData, [name]: value };
+    setFormData(nextFormData);
+
+    if (touched[name]) {
+      setErrors((current) => ({
+        ...current,
+        [name]: validateField(name, value, nextFormData),
+      }));
+    }
+
+    if (name === "password" && touched.confirmPassword) {
+      setErrors((current) => ({
+        ...current,
+        confirmPassword: validateField("confirmPassword", nextFormData.confirmPassword, nextFormData),
+      }));
+    }
+  };
+
+  const handleBlur = (name) => {
+    setTouched((current) => ({ ...current, [name]: true }));
+    setErrors((current) => ({
+      ...current,
+      [name]: validateField(name, formData[name], formData),
+    }));
+  };
+
+  const validateForm = () => {
+    const nextErrors = Object.keys(initialFormData).reduce((result, field) => {
+      result[field] = validateField(field, formData[field], formData);
+      return result;
+    }, {});
+
+    setTouched({
+      fullName: true,
+      email: true,
+      phone: true,
+      password: true,
+      confirmPassword: true,
+    });
+    setErrors(nextErrors);
+
+    return !Object.values(nextErrors).some(Boolean);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!formData.fullName || !formData.email || !formData.phone || !formData.password) {
-      toast.error("Vui lòng nhập đầy đủ thông tin");
-      return;
-    }
-
-    if (formData.password !== formData.confirmPassword) {
-      toast.error("Mật khẩu xác nhận không khớp");
-      return;
-    }
-
-    if (formData.password.length < 6) {
-      toast.error("Mật khẩu phải có ít nhất 6 ký tự");
+    if (!validateForm()) {
+      toast.error("Vui lòng kiểm tra lại thông tin đăng ký");
       return;
     }
 
     setLoading(true);
     try {
       await axiosInstance.post("/auth/register", {
-        fullName: formData.fullName,
-        email: formData.email,
-        phone: formData.phone,
+        fullName: formData.fullName.trim(),
+        email: formData.email.trim(),
+        phone: formData.phone.trim(),
         password: formData.password,
       });
       toast.success("Đăng ký thành công! Vui lòng đăng nhập.");
@@ -56,134 +125,156 @@ const RegisterPage = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-muted/30 px-4 py-12">
-      <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
-          <Link to="/" className="flex items-center justify-center gap-2 mb-4 hover:opacity-90">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-6 w-6"
+    <main className="flex min-h-screen items-center justify-center overflow-hidden bg-[#F9FAFB] p-4">
+      <section className="w-full max-w-[480px] rounded-[24px] border border-slate-100 bg-white px-8 py-12 shadow-sm md:px-12">
+        <header className="mb-8 flex flex-col items-center text-center">
+          <div className="mb-6">
+            <DentaCareLogo />
+          </div>
+          <h1 className="mb-2 text-2xl font-bold text-[#1F2937]">Đăng ký tài khoản</h1>
+          <p className="text-sm text-[#6B7280]">Tạo tài khoản mới để sử dụng dịch vụ của chúng tôi</p>
+        </header>
+
+        <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+          <div className="space-y-1.5">
+            <label htmlFor="fullName" className="ml-0.5 text-sm font-semibold text-[#1F2937]">
+              Họ và tên
+            </label>
+            <input
+              id="fullName"
+              type="text"
+              placeholder="Nguyễn Văn A"
+              value={formData.fullName}
+              onChange={(e) => setFieldValue("fullName", e.target.value)}
+              onBlur={() => handleBlur("fullName")}
+              disabled={loading}
+              aria-invalid={Boolean(errors.fullName)}
+              className="w-full rounded-lg border border-[#E0E0E0] bg-white px-4 py-3 text-sm outline-none transition-all placeholder:text-gray-400 focus:border-[#358FA1] disabled:cursor-not-allowed disabled:bg-slate-50"
+            />
+            {errors.fullName && <p className="text-xs font-medium text-red-600">{errors.fullName}</p>}
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="email" className="ml-0.5 text-sm font-semibold text-[#1F2937]">
+              Email
+            </label>
+            <input
+              id="email"
+              type="email"
+              placeholder="email@example.com"
+              value={formData.email}
+              onChange={(e) => setFieldValue("email", e.target.value)}
+              onBlur={() => handleBlur("email")}
+              disabled={loading}
+              aria-invalid={Boolean(errors.email)}
+              className="w-full rounded-lg border border-[#E0E0E0] bg-white px-4 py-3 text-sm outline-none transition-all placeholder:text-gray-400 focus:border-[#358FA1] disabled:cursor-not-allowed disabled:bg-slate-50"
+            />
+            {errors.email && <p className="text-xs font-medium text-red-600">{errors.email}</p>}
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="phone" className="ml-0.5 text-sm font-semibold text-[#1F2937]">
+              Số điện thoại
+            </label>
+            <input
+              id="phone"
+              type="tel"
+              inputMode="numeric"
+              placeholder="0901234567"
+              value={formData.phone}
+              onChange={(e) => setFieldValue("phone", e.target.value)}
+              onBlur={() => handleBlur("phone")}
+              disabled={loading}
+              aria-invalid={Boolean(errors.phone)}
+              className="w-full rounded-lg border border-[#E0E0E0] bg-white px-4 py-3 text-sm outline-none transition-all placeholder:text-gray-400 focus:border-[#358FA1] disabled:cursor-not-allowed disabled:bg-slate-50"
+            />
+            {errors.phone && <p className="text-xs font-medium text-red-600">{errors.phone}</p>}
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="password" className="ml-0.5 text-sm font-semibold text-[#1F2937]">
+              Mật khẩu
+            </label>
+            <div className="relative">
+              <input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                placeholder="Ít nhất 6 ký tự"
+                value={formData.password}
+                onChange={(e) => setFieldValue("password", e.target.value)}
+                onBlur={() => handleBlur("password")}
+                disabled={loading}
+                aria-invalid={Boolean(errors.password)}
+                className="w-full rounded-lg border border-[#E0E0E0] bg-white px-4 py-3 pr-10 text-sm outline-none transition-all placeholder:text-gray-400 focus:border-[#358FA1] disabled:cursor-not-allowed disabled:bg-slate-50"
+              />
+              <button
+                type="button"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 transition-colors hover:text-[#358FA1]"
+                onClick={() => setShowPassword((current) => !current)}
+                disabled={loading}
+                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
               >
-                <path d="M12 2a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                <path d="M12 19v3" />
-              </svg>
+                {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+              </button>
             </div>
-            <span className="text-2xl font-bold text-foreground">DentaCare</span>
-          </Link>
-          <CardTitle className="text-2xl">Đăng ký tài khoản</CardTitle>
-          <CardDescription>
-            Tạo tài khoản mới để sử dụng dịch vụ của chúng tôi
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2 text-left">
-              <label htmlFor="fullName" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">Họ và tên</label>
-              <Input
-                id="fullName"
-                type="text"
-                placeholder="Nguyễn Văn A"
-                value={formData.fullName}
-                onChange={(e) =>
-                  setFormData({ ...formData, fullName: e.target.value })
-                }
-                disabled={loading}
-              />
-            </div>
-            <div className="space-y-2 text-left">
-              <label htmlFor="email" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">Email</label>
-              <Input
-                id="email"
-                type="email"
-                placeholder="email@example.com"
-                value={formData.email}
-                onChange={(e) =>
-                  setFormData({ ...formData, email: e.target.value })
-                }
-                disabled={loading}
-              />
-            </div>
-            <div className="space-y-2 text-left">
-              <label htmlFor="phone" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">Số điện thoại</label>
-              <Input
-                id="phone"
-                type="tel"
-                placeholder="0901234567"
-                value={formData.phone}
-                onChange={(e) =>
-                  setFormData({ ...formData, phone: e.target.value })
-                }
-                disabled={loading}
-              />
-            </div>
-            <div className="space-y-2 text-left">
-              <label htmlFor="password" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">Mật khẩu</label>
-              <div className="relative">
-                <Input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  placeholder="Ít nhất 6 ký tự"
-                  value={formData.password}
-                  onChange={(e) =>
-                    setFormData({ ...formData, password: e.target.value })
-                  }
-                  disabled={loading}
-                />
-                <button
-                  type="button"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  onClick={() => setShowPassword(!showPassword)}
-                >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-            <div className="space-y-2 text-left">
-              <label htmlFor="confirmPassword" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">Xác nhận mật khẩu</label>
-              <Input
+            {errors.password && <p className="text-xs font-medium text-red-600">{errors.password}</p>}
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="confirmPassword" className="ml-0.5 text-sm font-semibold text-[#1F2937]">
+              Xác nhận mật khẩu
+            </label>
+            <div className="relative">
+              <input
                 id="confirmPassword"
-                type="password"
+                type={showConfirmPassword ? "text" : "password"}
                 placeholder="Nhập lại mật khẩu"
                 value={formData.confirmPassword}
-                onChange={(e) =>
-                  setFormData({ ...formData, confirmPassword: e.target.value })
-                }
+                onChange={(e) => setFieldValue("confirmPassword", e.target.value)}
+                onBlur={() => handleBlur("confirmPassword")}
                 disabled={loading}
+                aria-invalid={Boolean(errors.confirmPassword)}
+                className="w-full rounded-lg border border-[#E0E0E0] bg-white px-4 py-3 pr-10 text-sm outline-none transition-all placeholder:text-gray-400 focus:border-[#358FA1] disabled:cursor-not-allowed disabled:bg-slate-50"
               />
+              <button
+                type="button"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 transition-colors hover:text-[#358FA1]"
+                onClick={() => setShowConfirmPassword((current) => !current)}
+                disabled={loading}
+                aria-label={showConfirmPassword ? "Ẩn mật khẩu xác nhận" : "Hiện mật khẩu xác nhận"}
+              >
+                {showConfirmPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+              </button>
             </div>
+            {errors.confirmPassword && <p className="text-xs font-medium text-red-600">{errors.confirmPassword}</p>}
+          </div>
 
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Đang xử lý...
-                </>
-              ) : (
-                "Đăng ký"
-              )}
-            </Button>
-          </form>
-          <div className="mt-6 text-center text-sm">
-            <span className="text-muted-foreground">Đã có tài khoản? </span>
-            <Link to="/login" className="text-primary hover:underline font-medium">
+          <button
+            type="submit"
+            className="mt-4 flex w-full items-center justify-center rounded-lg bg-[#358FA1] py-3.5 font-semibold text-white shadow-sm transition-all hover:brightness-105 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70"
+            disabled={loading}
+          >
+            {loading ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Đang xử lý...
+              </>
+            ) : (
+              "Đăng ký"
+            )}
+          </button>
+        </form>
+
+        <footer className="mt-8 text-center">
+          <p className="text-sm font-medium text-[#6B7280]">
+            Đã có tài khoản?{" "}
+            <Link to="/login" className="text-[#358FA1] transition-all hover:underline">
               Đăng nhập
             </Link>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+          </p>
+        </footer>
+      </section>
+    </main>
   );
 };
 

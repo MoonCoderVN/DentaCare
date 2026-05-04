@@ -2,8 +2,16 @@ import React, { useState, useRef, useEffect } from "react";
 import { useChat } from "../../context/ChatContext";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Badge } from "../ui/badge";
 import { Send, User, Bot, Loader2 } from "lucide-react";
 import { cn } from "../../utils/cn";
+import { renderMarkdownText } from "../../utils/renderMarkdownText";
+
+const suggestedQuestions = [
+  "Làm thế nào để đặt lịch hẹn?",
+  "Giá dịch vụ nha khoa là bao nhiêu?",
+  "Giờ làm việc của phòng khám?",
+];
 
 const ChatWindow = () => {
   const { messages, sendMessage, isLoading } = useChat();
@@ -36,6 +44,13 @@ const ChatWindow = () => {
           <div className="text-center py-10">
             <Bot className="h-12 w-12 text-slate-300 mx-auto mb-4" />
             <p className="text-slate-500 text-sm">Chào bạn! Tôi có thể giúp gì cho bạn về vấn đề răng miệng?</p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {suggestedQuestions.map((question) => (
+                <Button key={question} type="button" variant="outline" size="sm" onClick={() => sendMessage(question)}>
+                  {question}
+                </Button>
+              ))}
+            </div>
           </div>
         )}
         {messages.map((msg, i) => (
@@ -46,7 +61,16 @@ const ChatWindow = () => {
             </div>
             <div className={cn("max-w-[80%] p-3 rounded-2xl text-sm shadow-sm", 
               msg.role === "user" ? "bg-primary text-white rounded-tr-none" : "bg-white border rounded-tl-none")}>
-              {msg.content}
+              <div className="break-words">{renderMarkdownText(msg.content)}</div>
+              {msg.role === "assistant" && msg.sources?.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5 border-t pt-2">
+                  {msg.sources.slice(0, 3).map((source, index) => (
+                    <Badge key={`${source.knowledgeId || source.title || source.source}-${index}`} variant="secondary" className="text-[10px]">
+                      Nguồn: {source.title || source.source || source.category}
+                    </Badge>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         ))}
@@ -56,7 +80,10 @@ const ChatWindow = () => {
               <Bot size={16} className="text-slate-500" />
             </div>
             <div className="bg-white border p-3 rounded-2xl rounded-tl-none shadow-sm">
-              <Loader2 className="h-4 w-4 animate-spin text-slate-400" />
+              <div className="flex items-center gap-2 text-xs text-slate-500">
+                <Loader2 className="h-4 w-4 animate-spin text-slate-400" />
+                <span>Đang tìm thông tin...</span>
+              </div>
             </div>
           </div>
         )}

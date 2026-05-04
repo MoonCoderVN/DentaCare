@@ -9,6 +9,8 @@ import UnauthorizedPage from "./pages/public/UnauthorizedPage";
 import ForgotPasswordPage from "./pages/public/ForgotPasswordPage";
 import ResetPasswordPage from "./pages/public/ResetPasswordPage";
 import NotFoundPage from "./pages/public/NotFoundPage";
+import ServicesPage from "./pages/public/ServicesPage";
+import DoctorDetailPage from "./pages/public/DoctorDetailPage";
 
 // Layouts
 import PatientLayout from "./components/layout/PatientLayout";
@@ -59,6 +61,8 @@ function App() {
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
       </Route>
+      <Route path="/services" element={<ServicesPage />} />
+      <Route path="/doctors/:id" element={<DoctorDetailPage />} />
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
       {/* ── PATIENT ROUTES ── */}

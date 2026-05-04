@@ -68,6 +68,7 @@ axiosInstance.interceptors.response.use(
                     const newToken = res.data.data.token;
                     
                     localStorage.setItem("token", newToken);
+                    window.dispatchEvent(new CustomEvent("dentacare:token-refreshed", { detail: { token: newToken } }));
                     axiosInstance.defaults.headers.common["Authorization"] = `Bearer ${newToken}`;
                     
                     processQueue(null, newToken);

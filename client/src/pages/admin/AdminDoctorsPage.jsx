@@ -30,10 +30,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Search, Plus, Pencil, Trash2, Stethoscope, CalendarDays, Clock, Edit2 } from "lucide-react";
+import { Search, Plus, Pencil, Trash2, Stethoscope, CalendarDays, Clock, Edit2, UserCheck } from "lucide-react";
+import { AdminPageHeader, AdminStatCard, AdminToolbar, AdminSearchBox, AdminEmptyState, AdminLoadingState } from "@/components/admin/AdminUI";
 import axiosInstance from "@/services/axiosInstance";
 import { toast } from "sonner";
 import { usePageFocus } from "@/hooks/usePageFocus";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
 
 const formatWeekRange = (monday) => {
   const start = monday.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
@@ -63,6 +65,7 @@ const DAY_LABELS = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", 
 const EMPTY_SCH = { dayOfWeek: 1, startTime: "08:00", endTime: "17:00", maxSlots: 10 };
 
 export default function AdminDoctorsPage() {
+  const refreshKey = useRealtimeRefresh(["doctor:changed", "service:changed", "schedule:changed"]);
   const [doctors, setDoctors] = useState([]);
   const [allServices, setAllServices] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -174,7 +177,7 @@ export default function AdminDoctorsPage() {
   useEffect(() => {
     fetchDoctors();
     fetchServices();
-  }, []);
+  }, [refreshKey]);
 
   // Refetch khi quay lại tab
   usePageFocus(useCallback(() => { fetchDoctors(); }, []));
@@ -190,7 +193,7 @@ export default function AdminDoctorsPage() {
         phone: doc.phone || doc.userId?.phone || "",
         specialization: doc.specialization || doc.specialty || "",
         isActive: doc.isActive ?? doc.userId?.isActive ?? true,
-        services: doc.services || [],
+        services: (doc.services || []).filter((service) => service?.isDeleted !== true),
       }));
       setDoctors(normalized);
     } catch (error) {
@@ -204,11 +207,27 @@ export default function AdminDoctorsPage() {
   const fetchServices = async () => {
     try {
       const res = await axiosInstance.get("/services");
-      setAllServices(res.data.data || res.data.services || []);
+      setAllServices((res.data.data || res.data.services || []).filter((service) => service?.isDeleted !== true));
     } catch (error) {
       console.error("Error fetching services:", error);
     }
   };
+
+  const availableServiceIds = useMemo(
+    () => new Set(allServices.map((service) => service._id?.toString()).filter(Boolean)),
+    [allServices]
+  );
+
+  const getVisibleDoctorServices = useCallback((services = []) => {
+    return services.filter((service) => {
+      if (!service) return false;
+      if (typeof service === "object") {
+        const id = service._id?.toString();
+        return Boolean(id) && service.isDeleted !== true && (availableServiceIds.size === 0 || availableServiceIds.has(id));
+      }
+      return availableServiceIds.has(service.toString());
+    });
+  }, [availableServiceIds]);
 
   const handleServiceToggle = (serviceId) => {
     setFormData((prev) => {
@@ -291,7 +310,7 @@ export default function AdminDoctorsPage() {
   const openEditDialog = (doctor) => {
     setSelectedDoctor(doctor);
     // services có thể là array of objects (populated) hoặc array of IDs
-    const serviceIds = (doctor.services || []).map((s) =>
+    const serviceIds = getVisibleDoctorServices(doctor.services || []).map((s) =>
       typeof s === "object" ? s._id : s
     );
     setFormData({
@@ -432,13 +451,15 @@ export default function AdminDoctorsPage() {
     );
   }
 
+  const activeDoctors = doctors.filter((doctor) => doctor.isActive).length;
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-foreground">Quản lý bác sĩ</h1>
-          <p className="text-muted-foreground">Thêm, sửa, xóa thông tin bác sĩ trong hệ thống</p>
-        </div>
+      <AdminPageHeader
+        eyebrow="Đội ngũ chuyên môn"
+        title="Bác sĩ"
+        description="Quản lý hồ sơ bác sĩ, chuyên khoa, dịch vụ phụ trách và ca làm việc."
+        action={(
         <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
           <DialogTrigger asChild>
             <Button onClick={resetForm}>
@@ -460,9 +481,16 @@ export default function AdminDoctorsPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        )}
+      />
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <AdminStatCard title="Tổng bác sĩ" value={doctors.length} icon={Stethoscope} color="text-primary" tone="bg-primary/10" />
+        <AdminStatCard title="Đang hoạt động" value={activeDoctors} icon={UserCheck} color="text-green-600" tone="bg-green-50" />
+        <AdminStatCard title="Tạm nghỉ" value={doctors.length - activeDoctors} icon={CalendarDays} color="text-orange-600" tone="bg-orange-50" />
       </div>
 
-      <Card>
+      <Card className="soft-card">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Stethoscope className="h-5 w-5" />
@@ -471,17 +499,13 @@ export default function AdminDoctorsPage() {
           <CardDescription>Tổng cộng {filteredDoctors.length} bác sĩ</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="mb-6">
-            <div className="relative max-w-sm">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Tìm kiếm bác sĩ..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-10"
-              />
-            </div>
-          </div>
+          <AdminToolbar className="mb-6">
+            <AdminSearchBox
+              placeholder="Tìm kiếm bác sĩ..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </AdminToolbar>
 
           <div className="rounded-md border">
             <Table>
@@ -504,7 +528,7 @@ export default function AdminDoctorsPage() {
                   </TableRow>
                 ) : (
                   filteredDoctors.map((doctor) => {
-                    const serviceCount = (doctor.services || []).length;
+                    const serviceCount = getVisibleDoctorServices(doctor.services || []).length;
                     return (
                       <TableRow key={doctor._id}>
                         <TableCell>

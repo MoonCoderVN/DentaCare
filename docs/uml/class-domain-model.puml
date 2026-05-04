@@ -1,0 +1,259 @@
+@startuml
+title DentaCare - Sơ đồ lớp/domain model
+
+skinparam shadowing false
+skinparam class {
+  BackgroundColor #F8FAFC
+  BorderColor #338B9C
+  ArrowColor #338B9C
+}
+
+class User {
+  +ObjectId _id
+  +String fullName
+  +String email
+  +String password
+  +String phone
+  +Role role
+  +Boolean isActive
+  +String avatar
+  +String resetPasswordToken
+  +Date resetPasswordExpires
+  +String refreshToken
+  +Date createdAt
+  +Date updatedAt
+  +matchPassword()
+}
+
+enum Role {
+  patient
+  doctor
+  admin
+}
+
+class Patient {
+  +ObjectId _id
+  +ObjectId userId
+  +Date dateOfBirth
+  +Gender gender
+  +String address
+  +String[] medicalHistory
+  +String[] allergies
+  +Date createdAt
+  +Date updatedAt
+}
+
+enum Gender {
+  male
+  female
+  other
+}
+
+class Doctor {
+  +ObjectId _id
+  +ObjectId userId
+  +String specialization
+  +String licenseNumber
+  +String bio
+  +Number rating
+  +Number experience
+  +ScheduleEntry[] schedule
+  +ObjectId[] services
+  +Date createdAt
+  +Date updatedAt
+}
+
+class ScheduleEntry {
+  +Number dayOfWeek
+  +String startTime
+  +String endTime
+  +Boolean isWorking
+}
+
+class Service {
+  +ObjectId _id
+  +String name
+  +String description
+  +Number price
+  +Number duration
+  +String category
+  +String image
+  +Boolean isActive
+  +Boolean isDeleted
+  +Date createdAt
+  +Date updatedAt
+}
+
+class Schedule {
+  +ObjectId _id
+  +ObjectId doctorId
+  +Number dayOfWeek
+  +String startTime
+  +String endTime
+  +Number maxSlots
+  +String weekStart
+  +Date createdAt
+  +Date updatedAt
+}
+
+class Appointment {
+  +ObjectId _id
+  +ObjectId patientId
+  +ObjectId doctorId
+  +ObjectId serviceId
+  +Date appointmentDate
+  +String startTime
+  +String endTime
+  +Date date
+  +String timeSlot
+  +AppointmentStatus status
+  +String notes
+  +String note
+  +String diagnosis
+  +String cancelReason
+  +String cancelledBy
+  +Date cancelledAt
+  +Date checkedInAt
+  +Boolean hourReminderSent
+  +Date createdAt
+  +Date updatedAt
+}
+
+enum AppointmentStatus {
+  pending
+  confirmed
+  rescheduled
+  in_progress
+  completed
+  cancelled
+}
+
+class ExamResult {
+  +ObjectId _id
+  +ObjectId appointmentId
+  +ObjectId patientId
+  +String diagnosis
+  +String treatment
+  +String prescription
+  +String note
+  +Date nextDate
+  +Boolean reminderSent
+  +Date createdAt
+  +Date updatedAt
+}
+
+class Notification {
+  +ObjectId _id
+  +ObjectId userId
+  +NotificationType type
+  +String title
+  +String message
+  +Boolean isRead
+  +Date sentAt
+  +Date createdAt
+  +Date updatedAt
+}
+
+enum NotificationType {
+  appointment
+  reminder
+  system
+}
+
+class ChatSession {
+  +ObjectId _id
+  +ObjectId userId
+  +ChatMessage[] messages
+  +Boolean isActive
+  +Date createdAt
+  +Date updatedAt
+}
+
+class ChatMessage {
+  +String role
+  +String content
+  +Date sentAt
+}
+
+class Knowledge {
+  +ObjectId _id
+  +String title
+  +String content
+  +KnowledgeCategory category
+  +String[] keywords
+  +Boolean isActive
+  +String source
+  +Date createdAt
+  +Date updatedAt
+}
+
+enum KnowledgeCategory {
+  general
+  services
+  procedures
+  aftercare
+  faq
+  pricing
+}
+
+class KnowledgeDocument {
+  +ObjectId _id
+  +String fileName
+  +String fileUrl
+  +DocumentStatus status
+  +Number chunksCreated
+  +String errorMessage
+  +ObjectId uploadedBy
+  +Date createdAt
+  +Date updatedAt
+}
+
+enum DocumentStatus {
+  pending
+  processing
+  completed
+  failed
+}
+
+class Settings {
+  +ObjectId _id
+  +String singleton
+  +String clinicName
+  +String address
+  +String phone
+  +String email
+  +String openTime
+  +String closeTime
+  +String workDays
+  +String description
+  +Boolean emailNotify
+  +Boolean smsNotify
+  +Boolean appointmentReminder
+  +Boolean marketingEmails
+  +Date createdAt
+  +Date updatedAt
+}
+
+User "1" <-- "0..1" Patient : userId
+User "1" <-- "0..1" Doctor : userId
+Doctor "1" o-- "0..*" ScheduleEntry : embedded
+Doctor "0..*" --> "0..*" Service : services
+User "1" <-- "0..*" Schedule : doctorId
+User "1" <-- "0..*" Appointment : patientId
+Doctor "1" <-- "0..*" Appointment : doctorId
+Service "1" <-- "0..*" Appointment : serviceId
+Appointment "1" <-- "0..1" ExamResult : appointmentId
+User "1" <-- "0..*" ExamResult : patientId
+User "1" <-- "0..*" Notification : userId
+User "1" <-- "0..*" ChatSession : userId
+ChatSession "1" o-- "0..*" ChatMessage : messages
+User "1" <-- "0..*" KnowledgeDocument : uploadedBy
+
+User --> Role
+Patient --> Gender
+Appointment --> AppointmentStatus
+Notification --> NotificationType
+Knowledge --> KnowledgeCategory
+KnowledgeDocument --> DocumentStatus
+
+@enduml

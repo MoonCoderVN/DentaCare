@@ -1,0 +1,117 @@
+@startuml
+title DentaCare - Sơ đồ Use Case tổng quan
+
+left to right direction
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+skinparam shadowing false
+skinparam usecase {
+  BackgroundColor #F8FAFC
+  BorderColor #338B9C
+  ArrowColor #338B9C
+}
+
+actor "Khách vãng lai" as Guest
+actor "Bệnh nhân" as Patient
+actor "Bác sĩ/Nha sĩ" as Doctor
+actor "Admin/Lễ tân" as Admin
+actor "Chatbot AI" as Bot
+actor "Email/Notification" as Notify
+
+rectangle "Hệ thống DentaCare" {
+  package "Public" {
+    usecase "Xem trang chủ" as UC_Landing
+    usecase "Xem danh sách dịch vụ" as UC_PublicServices
+    usecase "Xem hồ sơ bác sĩ" as UC_PublicDoctor
+    usecase "Đăng ký tài khoản" as UC_Register
+    usecase "Đăng nhập" as UC_Login
+    usecase "Đăng nhập Google" as UC_Google
+    usecase "Quên/đặt lại mật khẩu" as UC_ResetPassword
+  }
+
+  package "Bệnh nhân" {
+    usecase "Xem dashboard cá nhân" as UC_PatientDashboard
+    usecase "Đặt lịch khám" as UC_Book
+    usecase "Đổi lịch hẹn" as UC_Reschedule
+    usecase "Hủy lịch hẹn" as UC_Cancel
+    usecase "Theo dõi lịch hẹn" as UC_MyAppointments
+    usecase "Xem lịch sử khám" as UC_History
+    usecase "Cập nhật hồ sơ" as UC_PatientProfile
+    usecase "Tư vấn AI" as UC_Chat
+  }
+
+  package "Bác sĩ/Nha sĩ" {
+    usecase "Xem lịch hẹn" as UC_DoctorSchedule
+    usecase "Xem danh sách bệnh nhân" as UC_DoctorPatients
+    usecase "Xác nhận lịch hẹn" as UC_Confirm
+    usecase "Check-in/khám bệnh" as UC_Checkin
+    usecase "Nhập/sửa/xóa kết quả khám" as UC_Result
+    usecase "Cập nhật hồ sơ bác sĩ" as UC_DoctorProfile
+  }
+
+  package "Admin/Lễ tân" {
+    usecase "Quản lý người dùng" as UC_Users
+    usecase "Quản lý bệnh nhân" as UC_Patients
+    usecase "Quản lý bác sĩ" as UC_Doctors
+    usecase "Quản lý dịch vụ nha khoa" as UC_Services
+    usecase "Quản lý lịch làm việc" as UC_Schedules
+    usecase "Quản lý lịch hẹn" as UC_Appointments
+    usecase "Quản lý Knowledge AI" as UC_Knowledge
+    usecase "Xem báo cáo thống kê" as UC_Reports
+    usecase "Cấu hình phòng khám" as UC_Settings
+  }
+
+  package "Hệ thống hỗ trợ" {
+    usecase "Truy xuất dữ liệu DB" as UC_DBContext
+    usecase "Truy xuất Knowledge/RAG" as UC_RAG
+    usecase "Gửi email/thông báo" as UC_SendNotify
+  }
+}
+
+Guest --> UC_Landing
+Guest --> UC_PublicServices
+Guest --> UC_PublicDoctor
+Guest --> UC_Register
+Guest --> UC_Login
+Guest --> UC_Google
+Guest --> UC_ResetPassword
+Guest --> UC_Chat
+
+Patient --> UC_PatientDashboard
+Patient --> UC_Book
+Patient --> UC_Reschedule
+Patient --> UC_Cancel
+Patient --> UC_MyAppointments
+Patient --> UC_History
+Patient --> UC_PatientProfile
+Patient --> UC_Chat
+
+Doctor --> UC_DoctorSchedule
+Doctor --> UC_DoctorPatients
+Doctor --> UC_Confirm
+Doctor --> UC_Checkin
+Doctor --> UC_Result
+Doctor --> UC_DoctorProfile
+
+Admin --> UC_Users
+Admin --> UC_Patients
+Admin --> UC_Doctors
+Admin --> UC_Services
+Admin --> UC_Schedules
+Admin --> UC_Appointments
+Admin --> UC_Knowledge
+Admin --> UC_Reports
+Admin --> UC_Settings
+
+UC_Book ..> UC_SendNotify : <<include>>
+UC_Reschedule ..> UC_SendNotify : <<include>>
+UC_Cancel ..> UC_SendNotify : <<include>>
+UC_Result ..> UC_SendNotify : <<include>>
+UC_Chat ..> UC_DBContext : <<include>>
+UC_Chat ..> UC_RAG : <<extend>>
+
+Bot --> UC_DBContext
+Bot --> UC_RAG
+Notify --> UC_SendNotify
+
+@enduml

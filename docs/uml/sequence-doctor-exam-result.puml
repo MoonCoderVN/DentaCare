@@ -1,0 +1,53 @@
+@startuml
+title DentaCare - Sequence bác sĩ khám và nhập kết quả
+
+skinparam shadowing false
+skinparam sequence {
+  ArrowColor #338B9C
+  LifeLineBorderColor #338B9C
+  ParticipantBorderColor #338B9C
+  ParticipantBackgroundColor #F8FAFC
+}
+
+actor "Bác sĩ/Nha sĩ" as Doctor
+participant "React DoctorResultsPage" as UI
+participant "Appointment API" as AppointmentAPI
+participant "ExamResult API" as ResultAPI
+database "MongoDB" as DB
+participant "Notification Service" as Notify
+participant "Email Service" as Mail
+participant "Socket.IO" as Socket
+
+Doctor -> UI : Mở lịch hẹn cần khám
+UI -> AppointmentAPI : PATCH /appointments/{id}/checkin
+AppointmentAPI -> DB : Cập nhật status = in_progress
+AppointmentAPI -> Socket : Emit appointment:changed
+AppointmentAPI --> UI : Trả lịch đang khám
+
+Doctor -> UI : Nhập chẩn đoán, điều trị, đơn thuốc, ngày tái khám
+UI -> ResultAPI : POST /exam-results
+ResultAPI -> DB : Kiểm tra appointment thuộc bác sĩ
+ResultAPI -> DB : Tạo ExamResult
+ResultAPI -> DB : Cập nhật Appointment status = completed
+ResultAPI -> Notify : Tạo thông báo kết quả khám cho bệnh nhân
+ResultAPI -> Mail : Gửi email kết quả khám/tái khám nếu cấu hình cho phép
+ResultAPI -> Socket : Emit exam-result:changed và appointment:changed
+ResultAPI --> UI : Trả kết quả đã lưu
+UI --> Doctor : Hiển thị hoàn thành
+
+alt Bác sĩ sửa kết quả
+  Doctor -> UI : Bấm Sửa
+  UI -> ResultAPI : PUT /exam-results/{id}
+  ResultAPI -> DB : Cập nhật ExamResult
+  ResultAPI -> Socket : Emit exam-result:changed
+  ResultAPI --> UI : Trả kết quả mới
+else Bác sĩ xóa kết quả
+  Doctor -> UI : Bấm Xóa và xác nhận
+  UI -> ResultAPI : DELETE /exam-results/{id}
+  ResultAPI -> DB : Xóa ExamResult
+  ResultAPI -> DB : Đưa Appointment về in_progress
+  ResultAPI -> Socket : Emit exam-result:changed và appointment:changed
+  ResultAPI --> UI : Xóa thành công
+end
+
+@enduml

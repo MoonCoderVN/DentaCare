@@ -1,4 +1,25 @@
 import Settings from "./settings.model.js";
+import { emitPublic, emitToRole } from "../../realtime/socket.js";
+
+const publicFields = ({
+  clinicName,
+  address,
+  phone,
+  email,
+  openTime,
+  closeTime,
+  workDays,
+  description,
+}) => ({
+  clinicName,
+  address,
+  phone,
+  email,
+  openTime,
+  closeTime,
+  workDays,
+  description,
+});
 
 // GET /admin/settings
 export const getSettings = async (req, res, next) => {
@@ -8,6 +29,19 @@ export const getSettings = async (req, res, next) => {
       settings = await Settings.create({ singleton: "clinic" });
     }
     res.json({ success: true, data: settings });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// GET /settings/public
+export const getPublicSettings = async (req, res, next) => {
+  try {
+    let settings = await Settings.findOne({ singleton: "clinic" });
+    if (!settings) {
+      settings = await Settings.create({ singleton: "clinic" });
+    }
+    res.json({ success: true, data: publicFields(settings) });
   } catch (err) {
     next(err);
   }
@@ -31,6 +65,9 @@ export const updateSettings = async (req, res, next) => {
       { $set: update },
       { upsert: true, new: true, runValidators: true }
     );
+    emitToRole("admin", "settings:changed", { action: "updated" });
+    emitPublic("settings:changed", { action: "updated" });
+    emitPublic("public:landing-changed", { source: "settings", action: "updated" });
     res.json({ success: true, data: settings, message: "Đã lưu cài đặt" });
   } catch (err) {
     next(err);

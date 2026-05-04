@@ -36,6 +36,24 @@ export const login = async (req, res, next) => {
     }
 };
 
+export const googleLogin = async (req, res, next) => {
+    try {
+        const { idToken } = req.body;
+        const { user, accessToken, refreshToken } = await authService.loginWithGoogle(idToken);
+
+        res.cookie("refreshToken", refreshToken, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === "production",
+            sameSite: "strict",
+            maxAge: 7 * 24 * 60 * 60 * 1000
+        });
+
+        return apiResponse(res, 200, "Google login successful", { user, token: accessToken });
+    } catch (error) {
+        next(error);
+    }
+};
+
 export const refresh = async (req, res, next) => {
     try {
         const refreshToken = req.cookies?.refreshToken;
