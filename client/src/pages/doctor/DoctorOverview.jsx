@@ -49,23 +49,17 @@ const getServiceName = (appointment) =>
 
 const getStatusBadge = (status, appointment) => {
   if (appointment && isAppointmentOverdue(appointment)) {
-    return (
-      <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-700">
-        Quá hạn
-      </Badge>
-    );
+    return <span className="badge-status-overdue">Quá hạn</span>;
   }
-
-  const config = {
-    pending: { label: "Chờ khám", cls: "border-yellow-200 bg-yellow-50 text-yellow-700" },
-    confirmed: { label: "Đã xác nhận", cls: "border-blue-200 bg-blue-50 text-blue-700" },
-    in_progress: { label: "Đang khám", cls: "border-indigo-200 bg-indigo-50 text-indigo-700" },
-    completed: { label: "Hoàn thành", cls: "border-green-200 bg-green-50 text-green-700" },
-    cancelled: { label: "Đã hủy", cls: "border-red-200 bg-red-50 text-red-700" },
-    rescheduled: { label: "Đã đổi lịch", cls: "border-purple-200 bg-purple-50 text-purple-700" },
+  const MAP = {
+    pending:     <span className="badge-status-pending">Chờ khám</span>,
+    confirmed:   <span className="badge-status-confirmed">Đã xác nhận</span>,
+    in_progress: <span className="badge-status-confirmed">Đang khám</span>,
+    completed:   <span className="badge-status-completed">Hoàn thành</span>,
+    cancelled:   <span className="badge-status-cancelled">Đã hủy</span>,
+    rescheduled: <span className="badge-status-pending">Đã đổi lịch</span>,
   };
-  const item = config[status] || { label: status || "Không rõ", cls: "" };
-  return <Badge variant="outline" className={item.cls}>{item.label}</Badge>;
+  return MAP[status] ?? <span className="badge-status-pending">{status || "Không rõ"}</span>;
 };
 
 export default function DoctorOverview() {
@@ -170,8 +164,21 @@ export default function DoctorOverview() {
 
   if (loading) {
     return (
-      <div className="flex h-[50vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="space-y-6">
+        <div className="h-44 rounded-2xl border skeleton" />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          {[1,2,3,4,5].map(i => <div key={i} className="skeleton h-24 rounded-2xl" />)}
+        </div>
+        <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+          <div className="soft-card space-y-3 p-5">
+            <div className="skeleton h-6 w-40" />
+            {[1,2,3,4,5].map(i => <div key={i} className="skeleton h-16 rounded-xl" />)}
+          </div>
+          <div className="soft-card space-y-3 p-5">
+            <div className="skeleton h-6 w-32" />
+            {[1,2,3].map(i => <div key={i} className="skeleton h-16 rounded-xl" />)}
+          </div>
+        </div>
       </div>
     );
   }
@@ -227,15 +234,25 @@ export default function DoctorOverview() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         {stats.map((item) => {
           const Icon = item.icon;
+          const accentMap = {
+            "text-primary":    "bg-primary/10",
+            "text-yellow-600": "bg-yellow-50",
+            "text-indigo-600": "bg-indigo-50",
+            "text-green-600":  "bg-green-50",
+            "text-slate-700":  "bg-slate-100",
+          };
+          const bg = accentMap[item.tone] || "bg-muted";
           return (
             <Card key={item.title} className="stat-card">
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">{item.title}</CardTitle>
-                <Icon className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className={`text-2xl font-bold ${item.tone}`}>{item.value}</div>
-                <p className="mt-1 text-xs text-muted-foreground">{item.description}</p>
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium text-muted-foreground">{item.title}</p>
+                  <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${bg}`}>
+                    <Icon className={`h-4 w-4 ${item.tone}`} />
+                  </div>
+                </div>
+                <div className={`mt-2 text-2xl font-bold ${item.tone}`}>{item.value}</div>
+                <p className="mt-0.5 text-xs text-muted-foreground">{item.description}</p>
               </CardContent>
             </Card>
           );

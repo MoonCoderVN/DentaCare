@@ -174,19 +174,24 @@ export default function PatientChatPage() {
             </div>
           </CardContent>
 
-          <div className="shrink-0 border-t bg-background p-4">
+          <div className="shrink-0 border-t bg-background/95 p-4 backdrop-blur-sm">
             <div className="flex gap-2">
-              <Input
+              <input
+                type="text"
                 placeholder="Nhập câu hỏi của bạn..."
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyPress}
                 disabled={loading}
-                className="h-11"
+                className="field-input h-11 flex-1"
               />
-              <Button onClick={() => handleSend()} disabled={loading || !input.trim()} className="h-11">
+              <button
+                onClick={() => handleSend()}
+                disabled={loading || !input.trim()}
+                className="btn-primary h-11 w-11 shrink-0 rounded-full p-0 disabled:cursor-not-allowed disabled:opacity-50"
+              >
                 <Send className="h-4 w-4" />
-              </Button>
+              </button>
             </div>
           </div>
         </Card>
@@ -200,19 +205,17 @@ export default function PatientChatPage() {
               </CardTitle>
               <CardDescription>Chọn nhanh một chủ đề để bắt đầu.</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-2">
+            <CardContent className="space-y-1.5">
               {suggestedQuestions.map((question) => (
-                <Button
+                <button
                   key={question}
-                  variant="outline"
-                  size="sm"
-                  className="h-auto w-full justify-start whitespace-normal rounded-xl px-3 py-2 text-left"
                   onClick={() => handleSend(question)}
                   disabled={loading}
+                  className="interactive-row w-full gap-2 text-left disabled:opacity-50"
                 >
-                  <MessageSquare className="mr-2 h-4 w-4 shrink-0 text-primary" />
+                  <MessageSquare className="h-4 w-4 shrink-0 text-primary" />
                   <span className="text-sm">{question}</span>
-                </Button>
+                </button>
               ))}
             </CardContent>
           </Card>

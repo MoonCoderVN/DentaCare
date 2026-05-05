@@ -90,8 +90,26 @@ export default function DoctorProfilePage() {
 
   if (loading) {
     return (
-      <div className="flex h-[50vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="space-y-6">
+        <div className="page-heading">
+          <div className="space-y-2"><div className="skeleton h-4 w-24" /><div className="skeleton h-8 w-64" /><div className="skeleton h-4 w-80" /></div>
+        </div>
+        <div className="grid gap-6 xl:grid-cols-[360px_1fr]">
+          <div className="soft-card overflow-hidden">
+            <div className="skeleton h-24 w-full" />
+            <div className="-mt-10 flex flex-col items-center gap-3 p-6">
+              <div className="skeleton h-20 w-20 rounded-full" />
+              <div className="skeleton h-6 w-36" />
+              <div className="skeleton h-4 w-48" />
+              <div className="flex gap-2"><div className="skeleton h-5 w-24 rounded-full" /></div>
+              {[1,2,3,4].map(i=><div key={i} className="skeleton h-9 w-full rounded-xl" />)}
+            </div>
+          </div>
+          <div className="space-y-6">
+            <div className="soft-card p-6 space-y-4"><div className="skeleton h-6 w-40" /><div className="grid gap-4 sm:grid-cols-2">{[1,2].map(i=><div key={i} className="skeleton h-10 rounded-xl" />)}</div></div>
+            <div className="soft-card p-6 space-y-4"><div className="skeleton h-6 w-44" /><div className="grid gap-4 sm:grid-cols-2">{[1,2].map(i=><div key={i} className="skeleton h-10 rounded-xl" />)}</div><div className="skeleton h-28 rounded-xl" /></div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -171,20 +189,24 @@ export default function DoctorProfilePage() {
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="name">Họ và tên</Label>
-                <Input
+                <input
                   id="name"
+                  type="text"
                   value={formData.name}
                   onChange={(event) => setFormData({ ...formData, name: event.target.value })}
                   placeholder="Nguyễn Văn A"
+                  className="field-input"
                 />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="phone">Số điện thoại</Label>
-                <Input
+                <input
                   id="phone"
+                  type="text"
                   value={formData.phone}
                   onChange={(event) => setFormData({ ...formData, phone: event.target.value })}
                   placeholder="0901234567"
+                  className="field-input"
                 />
               </div>
             </CardContent>
@@ -202,16 +224,18 @@ export default function DoctorProfilePage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="specialty">Chuyên khoa</Label>
-                  <Input
+                  <input
                     id="specialty"
+                    type="text"
                     value={formData.specialty}
                     onChange={(event) => setFormData({ ...formData, specialty: event.target.value })}
                     placeholder="Nha khoa tổng quát"
+                    className="field-input"
                   />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="experience">Kinh nghiệm (năm)</Label>
-                  <Input
+                  <input
                     id="experience"
                     type="number"
                     min="0"
@@ -219,6 +243,7 @@ export default function DoctorProfilePage() {
                     onChange={(event) =>
                       setFormData({ ...formData, experience: Number(event.target.value) || 0 })
                     }
+                    className="field-input"
                   />
                 </div>
               </div>
@@ -236,19 +261,13 @@ export default function DoctorProfilePage() {
           </Card>
 
           <div className="flex justify-end">
-            <Button type="submit" disabled={saving} className="min-w-40">
+            <button type="submit" disabled={saving} className="btn-primary min-w-40">
               {saving ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Đang lưu...
-                </>
+                <><Loader2 className="h-4 w-4 animate-spin" />Đang lưu...</>
               ) : (
-                <>
-                  <Save className="mr-2 h-4 w-4" />
-                  Lưu thay đổi
-                </>
+                <><Save className="h-4 w-4" />Lưu thay đổi</>
               )}
-            </Button>
+            </button>
           </div>
         </form>
       </div>

@@ -315,7 +315,7 @@ const LandingPage = () => {
 
       <main>
         <section
-          className="relative flex min-h-[600px] items-center overflow-hidden py-20 text-white"
+          className="relative flex min-h-[520px] items-center overflow-hidden py-14 text-white"
           style={{
             backgroundImage: `linear-gradient(rgba(15, 23, 42, 0.8), rgba(15, 23, 42, 0.8)), url(${heroBackground})`,
             backgroundPosition: "center",
@@ -333,7 +333,7 @@ const LandingPage = () => {
                 bác sĩ chuyên nghiệp và trang thiết bị hiện đại. Đặt lịch hẹn
                 dễ dàng, theo dõi lịch sử khám và nhận tư vấn miễn phí.
               </p>
-              <div className="mb-16 flex flex-wrap gap-4">
+              <div className="mb-8 flex flex-wrap gap-3">
                 <Link
                   to="/register"
                   className="group inline-flex items-center gap-2 rounded-lg bg-primary px-8 py-3.5 font-bold text-white shadow-lg shadow-primary/20 transition-all duration-300 hover:-translate-y-0.5 hover:scale-[1.02] hover:bg-primary/90 hover:shadow-xl hover:shadow-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 motion-reduce:transform-none motion-reduce:transition-none"
@@ -349,27 +349,26 @@ const LandingPage = () => {
                   Tìm hiểu thêm
                 </button>
               </div>
-              <div className="grid grid-cols-3 gap-5 border-t border-slate-700 pt-10 sm:gap-8">
-                <div>
-                  <div className="text-3xl font-bold">10+</div>
-                  <div className="text-sm text-slate-400">Năm kinh nghiệm</div>
-                </div>
-                <div>
-                  <div className="text-3xl font-bold">50K+</div>
-                  <div className="text-sm text-slate-400">Khách hàng</div>
-                </div>
-                <div>
-                  <div className="text-3xl font-bold">4.9</div>
-                  <div className="text-sm text-slate-400">Đánh giá</div>
-                </div>
+              <div className="grid grid-cols-4 gap-4 border-t border-white/20 pt-6">
+                {[
+                  { value: "10+",  label: "Năm kinh nghiệm" },
+                  { value: "50K+", label: "Bệnh nhân" },
+                  { value: "20+",  label: "Bác sĩ" },
+                  { value: "4.9",  label: "Đánh giá" },
+                ].map(s => (
+                  <div key={s.label} className="text-center">
+                    <div className="text-2xl font-bold sm:text-3xl">{s.value}</div>
+                    <div className="mt-0.5 text-xs text-white/60 sm:text-sm">{s.label}</div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
         </section>
 
-        <section id="services" className="scroll-mt-24 bg-white py-24">
+        <section id="services" className="scroll-mt-20 bg-white py-14">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="mb-16 text-center">
+            <div className="mb-8 text-center">
               <h2 className="mb-4 text-3xl font-bold text-slate-900">
                 Dịch vụ của chúng tôi
               </h2>
@@ -383,7 +382,7 @@ const LandingPage = () => {
                 <LandingServiceCard key={service.title} service={service} />
               ))}
             </div>
-            <div className="mt-10 text-center">
+            <div className="mt-8 text-center">
               <Link
                 to="/services"
                 className="inline-flex items-center rounded-lg border border-primary/20 px-5 py-3 font-semibold text-primary transition hover:bg-primary hover:text-white"
@@ -394,9 +393,9 @@ const LandingPage = () => {
           </div>
         </section>
 
-        <section className="bg-slate-50 py-24">
+        <section className="py-14" style={{ background: "var(--surface-subtle)" }}>
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="mb-16 text-center">
+            <div className="mb-8 text-center">
               <h2 className="mb-4 text-3xl font-bold text-slate-900">
                 Tại sao chọn DentaCare?
               </h2>
@@ -409,15 +408,15 @@ const LandingPage = () => {
               {features.map((feature) => (
                 <div
                   key={feature.title}
-                  className="group rounded-2xl bg-white p-10 text-center shadow-sm transition-all duration-300 hover:-translate-y-2 hover:shadow-xl hover:shadow-slate-200/80 motion-reduce:transform-none motion-reduce:transition-none"
+                  className="feature-card"
                 >
-                  <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-sky-50 text-primary transition-all duration-300 group-hover:scale-110 group-hover:bg-primary group-hover:text-white group-hover:shadow-lg group-hover:shadow-primary/20 motion-reduce:transform-none">
-                    <feature.icon className="h-8 w-8 transition-transform duration-300 group-hover:-rotate-3 motion-reduce:transform-none" />
+                  <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                    <feature.icon className="h-6 w-6" />
                   </div>
-                  <h3 className="mb-3 font-bold text-slate-900">
+                  <h3 className="mb-2 text-sm font-semibold text-foreground">
                     {feature.title}
                   </h3>
-                  <p className="text-sm leading-relaxed text-slate-500">
+                  <p className="text-sm leading-relaxed text-muted-foreground">
                     {feature.description}
                   </p>
                 </div>
@@ -426,9 +425,9 @@ const LandingPage = () => {
           </div>
         </section>
 
-        <section id="doctors" className="scroll-mt-24 bg-white py-24">
+        <section id="doctors" className="scroll-mt-20 bg-white py-14">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="mb-16 text-center">
+            <div className="mb-8 text-center">
               <h2 className="mb-4 text-3xl font-bold text-slate-900">
                 Đội ngũ bác sĩ
               </h2>
@@ -440,7 +439,7 @@ const LandingPage = () => {
               {landingDoctors.map((doctor) => (
                 <div
                   key={doctor.name}
-                  className="group rounded-2xl border border-slate-100 bg-white p-10 text-center shadow-sm transition-all duration-300 hover:-translate-y-2 hover:border-primary/25 hover:shadow-xl hover:shadow-primary/10 motion-reduce:transform-none motion-reduce:transition-none"
+                  className="doctor-card"
                 >
                   <UserAvatar
                     avatar={doctor.avatar}
@@ -448,8 +447,8 @@ const LandingPage = () => {
                     email={doctor.email}
                     cacheKey={doctor.updatedAt}
                     size="xl"
-                    className="mx-auto mb-6 border-2 border-primary/20 bg-primary/10 text-3xl transition-all duration-300 group-hover:scale-110 group-hover:border-primary/40 group-hover:shadow-lg group-hover:shadow-primary/20 motion-reduce:transform-none"
-                    fallbackClassName="group-hover:bg-primary group-hover:text-white"
+                    className="mx-auto mb-4 border-2 border-primary/20 bg-primary/10"
+                    fallbackClassName=""
                   />
                   <h3 className="mb-1 text-lg font-bold text-slate-900">
                     {doctor.name}
@@ -480,12 +479,12 @@ const LandingPage = () => {
           </div>
         </section>
 
-        <section id="contact" className="scroll-mt-24 bg-primary py-20">
+        <section id="contact" className="scroll-mt-20 bg-primary py-12">
           <div className="mx-auto max-w-7xl px-4 text-center text-white sm:px-6 lg:px-8">
             <h2 className="mb-6 text-3xl font-bold">
               Sẵn sàng chăm sóc sức khỏe răng miệng?
             </h2>
-            <p className="mx-auto mb-10 max-w-2xl text-lg text-sky-50 opacity-90">
+            <p className="mx-auto mb-6 max-w-xl text-base text-white/80">
               Đặt lịch hẹn ngay hôm nay để được tư vấn và khám miễn phí. Đội
               ngũ chuyên gia của chúng tôi luôn sẵn sàng hỗ trợ bạn.
             </p>
@@ -507,9 +506,9 @@ const LandingPage = () => {
           </div>
         </section>
 
-        <section id="about" className="scroll-mt-24 bg-slate-50 py-24">
+        <section id="about" className="scroll-mt-20 py-14" style={{ background: "var(--surface-subtle)" }}>
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-2">
+            <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-2">
               <div>
                 <h2 className="mb-4 text-3xl font-bold text-slate-900">
                   Giờ làm việc
@@ -530,16 +529,15 @@ const LandingPage = () => {
                   )}
                 </div>
               </div>
-              <div className="group rounded-3xl border border-slate-100 bg-white p-8 shadow-xl transition-all duration-300 hover:-translate-y-2 hover:border-primary/25 hover:shadow-2xl hover:shadow-primary/10 md:p-12 motion-reduce:transform-none motion-reduce:transition-none">
-                <div className="mb-8 flex h-16 w-16 items-center justify-center rounded-2xl bg-sky-50 text-primary transition-all duration-300 group-hover:scale-110 group-hover:bg-primary group-hover:text-white group-hover:shadow-lg group-hover:shadow-primary/20 motion-reduce:transform-none">
-                  <Clock className="h-8 w-8 transition-transform duration-300 group-hover:rotate-6 motion-reduce:transform-none" />
+              <div className="elevated-card rounded-2xl p-6 md:p-8">
+                <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <Clock className="h-6 w-6" />
                 </div>
-                <h3 className="mb-4 text-2xl font-bold text-slate-900">
+                <h3 className="mb-3 text-xl font-bold text-foreground">
                   Đặt lịch hẹn nhanh
                 </h3>
-                <p className="mb-8 leading-relaxed text-slate-500">
-                  Đăng ký tài khoản để đặt lịch hẹn trực tuyến nhanh chóng và
-                  tiện lợi.
+                <p className="mb-5 text-sm leading-relaxed text-muted-foreground">
+                  Đăng ký tài khoản để đặt lịch hẹn trực tuyến nhanh chóng và tiện lợi.
                 </p>
                 <Link
                   to="/register"
@@ -553,9 +551,9 @@ const LandingPage = () => {
         </section>
       </main>
 
-      <footer className="border-t border-slate-100 bg-white pb-10 pt-20">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-16 grid grid-cols-1 gap-12 md:grid-cols-2 lg:grid-cols-4">
+      <footer className="border-t border-border bg-white pb-8 pt-12">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+          <div className="mb-10 grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-4">
             <div>
               <Link to="/" className="group mb-6 flex items-center gap-2 transition-all duration-300 hover:-translate-y-0.5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none">
                 <div className="rounded-lg bg-primary p-2 text-white transition-transform duration-300 group-hover:scale-110 motion-reduce:transform-none">
@@ -571,10 +569,8 @@ const LandingPage = () => {
             </div>
 
             <div>
-              <h4 className="mb-6 font-bold text-slate-900">
-                Liên kết nhanh
-              </h4>
-              <ul className="space-y-4 text-sm text-slate-500">
+              <h4 className="mb-4 text-sm font-semibold text-foreground">Liên kết nhanh</h4>
+              <ul className="space-y-2 text-sm text-muted-foreground">
                 <li>
                   <button type="button" onClick={() => scrollTo("services")} className="transition-all duration-300 hover:translate-x-1 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none">
                     Dịch vụ
@@ -599,8 +595,8 @@ const LandingPage = () => {
             </div>
 
             <div>
-              <h4 className="mb-6 font-bold text-slate-900">Dịch vụ</h4>
-              <ul className="space-y-4 text-sm text-slate-500">
+              <h4 className="mb-4 text-sm font-semibold text-foreground">Dịch vụ</h4>
+              <ul className="space-y-2 text-sm text-muted-foreground">
                 {footerServices.map((service) => (
                   <li key={service}>
                     <Link
@@ -615,8 +611,8 @@ const LandingPage = () => {
             </div>
 
             <div>
-              <h4 className="mb-6 font-bold text-slate-900">Liên hệ</h4>
-              <ul className="space-y-4 text-sm text-slate-500">
+              <h4 className="mb-4 text-sm font-semibold text-foreground">Liên hệ</h4>
+              <ul className="space-y-3 text-sm text-muted-foreground">
                 <li className="flex items-center gap-3">
                   <Phone className="h-5 w-5 text-primary" />
                   {clinicInfo.phone}
@@ -644,7 +640,7 @@ const LandingPage = () => {
             </div>
           </div>
 
-          <div className="flex flex-col items-center justify-between gap-4 border-t border-slate-100 pt-8 text-xs text-slate-400 md:flex-row">
+          <div className="flex flex-col items-center justify-between gap-3 border-t border-border pt-6 text-xs text-muted-foreground md:flex-row">
             <p>
               © {new Date().getFullYear()} {clinicInfo.clinicName}. Tất cả quyền được bảo lưu.
             </p>

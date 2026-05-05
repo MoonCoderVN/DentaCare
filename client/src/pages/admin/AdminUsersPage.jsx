@@ -162,9 +162,7 @@ export default function AdminUsersPage() {
       <Card className="soft-card overflow-hidden rounded-xl border bg-card shadow-sm">
         <CardContent className="p-0">
           {loading ? (
-            <div className="flex justify-center py-16">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            </div>
+            <AdminLoadingState label="Đang tải người dùng..." />
           ) : filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16">
               <Users className="h-12 w-12 text-muted-foreground mb-4" />
@@ -202,16 +200,11 @@ export default function AdminUsersPage() {
                         </Badge>
                       </TableCell>
                       <TableCell className="py-4">
-                        <Badge
-                          variant="outline"
-                          className={
-                            u.isActive
-                              ? "bg-green-50 text-green-700 border-green-200"
-                              : "bg-gray-100 text-gray-500 border-gray-200"
-                          }
+                        <span
+                          className={u.isActive ? 'badge-status-completed' : 'badge-status-cancelled'}
                         >
                           {u.isActive ? "Hoạt động" : "Bị khóa"}
-                        </Badge>
+                        </span>
                       </TableCell>
                       <TableCell className="py-4 text-right">
                         <Button
@@ -249,9 +242,9 @@ export default function AdminUsersPage() {
                       <Badge variant="outline" className={roleConf.className}>{roleConf.label}</Badge>
                     </div>
                     <div className="mt-3 flex items-center justify-between gap-3">
-                      <Badge variant="outline" className={u.isActive ? "bg-green-50 text-green-700 border-green-200" : "bg-gray-100 text-gray-500 border-gray-200"}>
+                      <span className={u.isActive ? 'badge-status-completed' : 'badge-status-cancelled'}>
                         {u.isActive ? "Hoạt động" : "Bị khóa"}
-                      </Badge>
+                      </span>
                       <Button variant={u.isActive ? "outline" : "default"} size="sm" disabled={isSelf || togglingId === u._id} onClick={() => handleToggle(u._id, u.isActive)}>
                         {togglingId === u._id ? <Loader2 className="h-3 w-3 animate-spin" /> : u.isActive ? "Khóa" : "Mở khóa"}
                       </Button>

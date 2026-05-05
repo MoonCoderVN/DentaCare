@@ -42,16 +42,17 @@ const STATUS_MAP = {
 };
 
 function StatusBadge({ status, appointment }) {
-  if (appointment && isAppointmentOverdue(appointment)) {
-    return (
-      <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-200">
-        Quá hạn
-      </Badge>
-    );
-  }
-
-  const s = STATUS_MAP[status] || { label: status, cls: "" };
-  return <Badge variant="outline" className={s.cls}>{s.label}</Badge>;
+  if (appointment && isAppointmentOverdue(appointment))
+    return <span className="badge-status-overdue">Quá hạn</span>;
+  const MAP = {
+    pending:     <span className="badge-status-pending">Chờ xác nhận</span>,
+    confirmed:   <span className="badge-status-confirmed">Đã xác nhận</span>,
+    rescheduled: <span className="badge-status-pending">Đổi lịch</span>,
+    in_progress: <span className="badge-status-confirmed">Đang khám</span>,
+    completed:   <span className="badge-status-completed">Hoàn thành</span>,
+    cancelled:   <span className="badge-status-cancelled">Đã hủy</span>,
+  };
+  return MAP[status] ?? <span className="badge-status-pending">{status}</span>;
 }
 
 // ── Result Form Dialog ───────────────────────────────────────────
@@ -141,80 +142,50 @@ function ResultDialog({ appointment, open, onClose, onSaved }) {
         ) : (
           <div className="space-y-4 pt-2">
             {existingResult && (
-              <div className="flex items-center gap-2 rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-700">
+              <div className="flex items-center gap-2 rounded-xl bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-700">
                 <CheckCircle className="h-4 w-4 shrink-0" />
                 Đã có kết quả — bạn đang chỉnh sửa
               </div>
             )}
-
             <div className="space-y-2">
               <Label htmlFor="res-diagnosis">Chẩn đoán <span className="text-destructive">*</span></Label>
-              <Input
-                id="res-diagnosis"
-                value={form.diagnosis}
+              <input id="res-diagnosis" type="text" value={form.diagnosis}
                 onChange={(e) => setForm({ ...form, diagnosis: e.target.value })}
-                placeholder="Nhập chẩn đoán bệnh"
-              />
+                placeholder="Nhập chẩn đoán bệnh" className="field-input" />
             </div>
-
             <div className="space-y-2">
               <Label htmlFor="res-treatment">Phương pháp điều trị <span className="text-destructive">*</span></Label>
-              <Textarea
-                id="res-treatment"
-                value={form.treatment}
+              <textarea id="res-treatment" value={form.treatment} rows={3}
                 onChange={(e) => setForm({ ...form, treatment: e.target.value })}
-                placeholder="Mô tả phương pháp điều trị"
-                rows={3}
-              />
+                placeholder="Mô tả phương pháp điều trị" className="field-input resize-none" />
             </div>
-
             <div className="space-y-2">
               <Label htmlFor="res-prescription">Đơn thuốc</Label>
-              <Textarea
-                id="res-prescription"
-                value={form.prescription}
+              <textarea id="res-prescription" value={form.prescription} rows={3}
                 onChange={(e) => setForm({ ...form, prescription: e.target.value })}
-                placeholder="Kê đơn thuốc (tên thuốc, liều lượng, cách dùng)"
-                rows={3}
-              />
+                placeholder="Kê đơn thuốc (tên thuốc, liều lượng, cách dùng)" className="field-input resize-none" />
             </div>
-
             <div className="space-y-2">
               <Label htmlFor="res-note">Ghi chú / Lời dặn bệnh nhân</Label>
-              <Textarea
-                id="res-note"
-                value={form.note}
+              <textarea id="res-note" value={form.note} rows={2}
                 onChange={(e) => setForm({ ...form, note: e.target.value })}
-                placeholder="Ghi chú thêm hoặc lời dặn cho bệnh nhân"
-                rows={2}
-              />
+                placeholder="Ghi chú thêm hoặc lời dặn cho bệnh nhân" className="field-input resize-none" />
             </div>
-
             <div className="space-y-2">
               <Label htmlFor="res-nextdate">Ngày tái khám đề nghị</Label>
-              <Input
-                id="res-nextdate"
-                type="date"
-                value={form.nextDate}
+              <input id="res-nextdate" type="date" value={form.nextDate}
                 min={new Date(Date.now() + 86400000).toISOString().split("T")[0]}
                 onChange={(e) => setForm({ ...form, nextDate: e.target.value })}
-              />
-              <p className="text-xs text-muted-foreground">
-                Nếu điền, bệnh nhân sẽ nhận thông báo và email nhắc nhở tái khám.
-              </p>
+                className="field-input" />
+              <p className="text-xs text-muted-foreground">Nếu điền, bệnh nhân sẽ nhận thông báo và email nhắc nhở tái khám.</p>
             </div>
-
             <div className="flex justify-end gap-3 pt-2">
-              <Button variant="outline" onClick={onClose} disabled={submitting}>
-                Hủy
-              </Button>
-              <Button onClick={handleSubmit} disabled={submitting}>
-                {submitting ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Đang lưu...</>
-                ) : (
-                  <><CheckCircle className="mr-2 h-4 w-4" />{existingResult ? "Cập nhật" : "Lưu kết quả"}</>
-                )}
-              </Button>
+              <button type="button" onClick={onClose} disabled={submitting} className="btn-ghost">Hủy</button>
+              <button type="button" onClick={handleSubmit} disabled={submitting} className="btn-primary">
+                {submitting
+                  ? <><Loader2 className="h-4 w-4 animate-spin" />Đang lưu...</>
+                  : <><CheckCircle className="h-4 w-4" />{existingResult ? "Cập nhật" : "Lưu kết quả"}</>}
+              </button>
             </div>
           </div>
         )}
@@ -339,8 +310,28 @@ export default function DoctorResultsPage() {
 
   if (loading) {
     return (
-      <div className="flex h-[50vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="space-y-6">
+        <div className="page-heading">
+          <div className="space-y-2"><div className="skeleton h-4 w-28" /><div className="skeleton h-8 w-48" /><div className="skeleton h-4 w-80" /></div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[1,2,3].map(i=><div key={i} className="skeleton h-20 rounded-2xl" />)}
+        </div>
+        <div className="skeleton h-10 w-64 rounded-xl" />
+        <div className="grid gap-4">
+          {[1,2,3].map(i=>(
+            <div key={i} className="soft-card p-5 space-y-3">
+              <div className="flex items-start justify-between">
+                <div className="space-y-1.5"><div className="skeleton h-5 w-40" /><div className="skeleton h-4 w-28" /></div>
+                <div className="skeleton h-5 w-20 rounded-full" />
+              </div>
+              <div className="flex gap-4">
+                <div className="skeleton h-4 w-32" /><div className="skeleton h-4 w-20" />
+              </div>
+              <div className="skeleton h-9 w-32 rounded-xl" />
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -359,32 +350,39 @@ export default function DoctorResultsPage() {
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Card className="stat-card">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Chờ nhập</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-primary">{appointments.length}</div>
-            <p className="mt-1 text-xs text-muted-foreground">lịch cần cập nhật kết quả</p>
-          </CardContent>
-        </Card>
-        <Card className="stat-card">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Đã hoàn thành</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-green-600">{history.length}</div>
-            <p className="mt-1 text-xs text-muted-foreground">lịch đã hoàn tất</p>
-          </CardContent>
-        </Card>
-        <Card className="stat-card">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Quá hạn</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-orange-600">
-              {overdueAppointmentsCount}
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-muted-foreground">Chờ nhập</p>
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                <ClipboardList className="h-4 w-4 text-primary" />
+              </div>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">cần kiểm tra lại</p>
+            <div className="mt-2 text-2xl font-bold text-primary">{appointments.length}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">lịch cần cập nhật kết quả</p>
+          </CardContent>
+        </Card>
+        <Card className="stat-card">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-muted-foreground">Đã hoàn thành</p>
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-green-50">
+                <CheckCircle className="h-4 w-4 text-green-600" />
+              </div>
+            </div>
+            <div className="mt-2 text-2xl font-bold text-green-600">{history.length}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">lịch đã hoàn tất</p>
+          </CardContent>
+        </Card>
+        <Card className="stat-card">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-muted-foreground">Quá hạn</p>
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-50">
+                <Clock className="h-4 w-4 text-orange-600" />
+              </div>
+            </div>
+            <div className="mt-2 text-2xl font-bold text-orange-600">{overdueAppointmentsCount}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">cần kiểm tra lại</p>
           </CardContent>
         </Card>
       </div>

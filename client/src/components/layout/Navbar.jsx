@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -7,16 +7,17 @@ import {
   User,
   Users,
   X,
+  Stethoscope,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { useAuth } from "../../context/AuthContext";
 import UserAvatar from "../common/UserAvatar";
 
 const navItems = [
-  { label: "Dịch vụ", hash: "services" },
-  { label: "Bác sĩ", hash: "doctors" },
-  { label: "Về chúng tôi", hash: "about" },
-  { label: "Liên hệ", hash: "contact" },
+  { label: "Dịch vụ",      hash: "services" },
+  { label: "Bác sĩ",       hash: "doctors"  },
+  { label: "Về chúng tôi", hash: "about"    },
+  { label: "Liên hệ",      hash: "contact"  },
 ];
 
 const Navbar = () => {
@@ -24,28 +25,38 @@ const Navbar = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  /* Backdrop-blur khi scroll > 60px */
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 60);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  /* Đóng menu khi resize sang desktop */
+  useEffect(() => {
+    const onResize = () => { if (window.innerWidth >= 768) setMobileMenuOpen(false); };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   const getDashboardLink = () => {
     if (!user) return "/login";
     switch (user.role) {
-      case "admin":
-        return "/admin/dashboard";
-      case "doctor":
-        return "/doctor/dashboard";
-      default:
-        return "/patient/dashboard";
+      case "admin":  return "/admin/dashboard";
+      case "doctor": return "/doctor/dashboard";
+      default:       return "/patient/dashboard";
     }
   };
 
   const handleHashLink = (hash) => {
     setMobileMenuOpen(false);
-
     if (location.pathname === "/") {
       const el = document.getElementById(hash);
       if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
-
     navigate(`/#${hash}`);
   };
 
@@ -55,7 +66,6 @@ const Navbar = () => {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-
     navigate("/");
   };
 
@@ -65,41 +75,54 @@ const Navbar = () => {
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-slate-100 bg-white">
-      <nav className="mx-auto flex h-20 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+    <header
+      className={`sticky top-0 z-50 w-full transition-all duration-300 ${
+        scrolled
+          ? "navbar-scrolled"
+          : "border-b border-transparent bg-white"
+      }`}
+    >
+      <nav className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
+
+        {/* ── Logo ── */}
         <button
           type="button"
           onClick={handleBrandClick}
-          className="group flex min-w-0 items-center gap-2 transition-all duration-300 hover:-translate-y-0.5 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none"
+          className="group flex items-center gap-2.5 focus-visible:outline-none"
           aria-label="Về đầu trang"
         >
-          <div className="rounded-lg bg-primary p-2 text-white transition-transform duration-300 group-hover:scale-110 motion-reduce:transform-none">
-            <Users className="h-6 w-6 transition-transform duration-300 group-hover:rotate-3 motion-reduce:transform-none" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-white transition-transform duration-200 group-hover:scale-105">
+            <Stethoscope className="h-4 w-4" />
           </div>
-          <span className="truncate text-2xl font-bold tracking-tight text-slate-800">
-            DentaCare
+          <span className="text-lg font-bold tracking-tight text-foreground">
+            Denta<span className="text-primary">Care</span>
           </span>
         </button>
 
-        <div className="hidden space-x-8 text-sm font-medium text-slate-500 md:flex">
+        {/* ── Desktop Nav Links ── */}
+        <div className="hidden items-center gap-1 md:flex">
           {navItems.map((item) => (
             <button
               key={item.hash}
               type="button"
               onClick={() => handleHashLink(item.hash)}
-              className="relative py-2 transition-colors duration-300 after:absolute after:bottom-0 after:left-0 after:h-0.5 after:w-full after:origin-left after:scale-x-0 after:rounded-full after:bg-primary after:transition-transform after:duration-300 hover:text-primary hover:after:scale-x-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transition-none motion-reduce:after:transition-none"
+              className="relative rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground
+                         transition-colors duration-150 hover:bg-muted/60 hover:text-foreground
+                         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             >
               {item.label}
             </button>
           ))}
         </div>
 
-        <div className="hidden items-center space-x-4 md:flex">
+        {/* ── Desktop CTA ── */}
+        <div className="hidden items-center gap-3 md:flex">
           {user ? (
             <div className="group relative">
-              <Button
-                variant="ghost"
-                className="flex max-w-52 items-center gap-2 px-2 text-slate-700 transition-all duration-300 hover:-translate-y-0.5 hover:text-primary hover:shadow-sm focus-visible:ring-primary motion-reduce:transform-none motion-reduce:transition-none"
+              <button
+                type="button"
+                className="flex max-w-48 items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium
+                           text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none"
               >
                 <UserAvatar
                   avatar={user.avatar}
@@ -109,29 +132,30 @@ const Navbar = () => {
                   size="xs"
                   className="ring-0"
                 />
-                <span className="truncate">{user.fullName}</span>
-              </Button>
-              <div className="invisible absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-slate-100 bg-white opacity-0 shadow-xl transition-all duration-200 group-hover:visible group-hover:opacity-100">
-                <div className="py-1">
+                <span className="max-w-32 truncate">{user.fullName}</span>
+              </button>
+              {/* Dropdown */}
+              <div className="invisible absolute right-0 top-full z-50 mt-1 w-52 rounded-xl border border-border bg-white opacity-0 shadow-lg transition-all duration-200 group-hover:visible group-hover:opacity-100">
+                <div className="p-1">
                   <Link
                     to={getDashboardLink()}
-                    className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 transition-all duration-300 hover:translate-x-1 hover:bg-slate-50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none"
+                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted/60"
                   >
-                    <LayoutDashboard className="h-4 w-4" />
+                    <LayoutDashboard className="h-4 w-4 text-primary" />
                     Dashboard
                   </Link>
                   <Link
                     to={`${getDashboardLink().replace("/dashboard", "")}/profile`}
-                    className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 transition-all duration-300 hover:translate-x-1 hover:bg-slate-50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none"
+                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted/60"
                   >
-                    <User className="h-4 w-4" />
+                    <User className="h-4 w-4 text-primary" />
                     Hồ sơ
                   </Link>
-                  <hr className="my-1 border-slate-100" />
+                  <div className="my-1 border-t border-border" />
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="flex w-full items-center gap-2 px-4 py-2 text-sm text-destructive transition-all duration-300 hover:translate-x-1 hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none"
+                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-destructive transition-colors hover:bg-destructive/8"
                   >
                     <LogOut className="h-4 w-4" />
                     Đăng xuất
@@ -143,24 +167,27 @@ const Navbar = () => {
             <>
               <Link
                 to="/login"
-                className="relative py-2 text-sm font-semibold text-slate-700 transition-colors duration-300 after:absolute after:bottom-0 after:left-0 after:h-0.5 after:w-full after:origin-left after:scale-x-0 after:rounded-full after:bg-primary after:transition-transform after:duration-300 hover:text-primary hover:after:scale-x-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transition-none motion-reduce:after:transition-none"
+                className="rounded-lg px-4 py-2 text-sm font-semibold text-foreground
+                           transition-colors hover:bg-muted/60 focus-visible:outline-none"
               >
                 Đăng nhập
               </Link>
               <Link
                 to="/register"
-                className="rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-primary/15 transition-all duration-300 hover:-translate-y-0.5 hover:scale-[1.02] hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none"
+                className="btn-primary text-sm"
               >
-                Đăng ký
+                Đặt lịch ngay
               </Link>
             </>
           )}
         </div>
 
+        {/* ── Mobile hamburger ── */}
         <button
           type="button"
-          className="rounded-md p-2 text-slate-700 transition-all duration-300 hover:-translate-y-0.5 hover:bg-slate-100 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 md:hidden motion-reduce:transform-none motion-reduce:transition-none"
-          onClick={() => setMobileMenuOpen((open) => !open)}
+          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted/60 md:hidden
+                     focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+          onClick={() => setMobileMenuOpen((v) => !v)}
           aria-label="Mở menu"
           aria-expanded={mobileMenuOpen}
         >
@@ -168,51 +195,63 @@ const Navbar = () => {
         </button>
       </nav>
 
+      {/* ── Mobile Menu ── */}
       {mobileMenuOpen && (
-        <div className="border-t border-slate-100 bg-white shadow-lg md:hidden">
-          <nav className="mx-auto flex max-w-7xl flex-col gap-1 px-4 py-3">
+        <div className="border-t border-border bg-white shadow-md md:hidden">
+          <div className="mx-auto flex max-w-6xl flex-col gap-0.5 px-4 py-3">
             {navItems.map((item) => (
               <button
                 key={item.hash}
                 type="button"
                 onClick={() => handleHashLink(item.hash)}
-                className="flex min-h-10 w-full items-center rounded-md px-3 py-2 text-left text-sm font-medium text-slate-600 transition-all duration-300 hover:translate-x-1 hover:bg-slate-50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none"
+                className="flex min-h-10 w-full items-center rounded-lg px-3 py-2 text-left text-sm
+                           font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
               >
                 {item.label}
               </button>
             ))}
-            <div className="mt-2 flex flex-col gap-2 border-t border-slate-100 pt-3">
+            <div className="mt-2 flex flex-col gap-2 border-t border-border pt-3">
               {user ? (
                 <>
-                  <Button variant="outline" asChild>
-                    <Link to={getDashboardLink()} onClick={() => setMobileMenuOpen(false)}>
-                      Dashboard
-                    </Link>
-                  </Button>
-                  <Button variant="destructive" onClick={handleLogout}>
+                  <Link
+                    to={getDashboardLink()}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center justify-center gap-2 rounded-lg border border-border px-4 py-2.5
+                               text-sm font-semibold transition-colors hover:bg-muted/60"
+                  >
+                    <LayoutDashboard className="h-4 w-4 text-primary" />
+                    Dashboard
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="rounded-lg border border-destructive/30 px-4 py-2.5 text-sm font-semibold
+                               text-destructive transition-colors hover:bg-destructive/8"
+                  >
                     Đăng xuất
-                  </Button>
+                  </button>
                 </>
               ) : (
                 <>
                   <Link
                     to="/login"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="inline-flex justify-center rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition-all duration-300 hover:-translate-y-0.5 hover:border-primary hover:text-primary hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none"
+                    className="flex justify-center rounded-lg border border-border px-4 py-2.5 text-sm
+                               font-semibold text-foreground transition-colors hover:bg-muted/60"
                   >
                     Đăng nhập
                   </Link>
                   <Link
                     to="/register"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="inline-flex justify-center rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white transition-all duration-300 hover:-translate-y-0.5 hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none"
+                    className="btn-primary justify-center"
                   >
-                    Đăng ký
+                    Đặt lịch ngay
                   </Link>
                 </>
               )}
             </div>
-          </nav>
+          </div>
         </div>
       )}
     </header>

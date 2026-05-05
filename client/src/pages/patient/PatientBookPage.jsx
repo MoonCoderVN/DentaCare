@@ -326,20 +326,33 @@ export default function PatientBookPage() {
                   </div>
                   <div className="relative w-full lg:max-w-sm">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
+                    <input
+                      type="text"
                       value={serviceSearch}
                       onChange={(e) => setServiceSearch(e.target.value)}
                       placeholder="Tìm dịch vụ..."
-                      className="pl-9"
+                      className="field-input pl-9"
                     />
                   </div>
                 </div>
               </CardHeader>
               <CardContent>
                 {servicesLoading ? (
-                  <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
-                    <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                    Đang tải dịch vụ...
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {[1,2,3,4].map(i => (
+                      <div key={i} className="overflow-hidden rounded-xl border">
+                        <div className="skeleton h-32 w-full" />
+                        <div className="space-y-2 p-4">
+                          <div className="skeleton h-5 w-3/4" />
+                          <div className="skeleton h-4 w-full" />
+                          <div className="skeleton h-4 w-2/3" />
+                          <div className="flex gap-2 pt-2">
+                            <div className="skeleton h-5 w-20 rounded-full" />
+                            <div className="skeleton h-5 w-16 rounded-full" />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ) : filteredServices.length === 0 ? (
                   <EmptyState icon={Search} title="Không tìm thấy dịch vụ" desc="Thử từ khóa khác hoặc quay lại sau." />
@@ -454,20 +467,32 @@ export default function PatientBookPage() {
                   </div>
                   <div className="relative w-full lg:max-w-sm">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
+                    <input
+                      type="text"
                       value={doctorSearch}
                       onChange={(e) => setDoctorSearch(e.target.value)}
                       placeholder="Tìm bác sĩ..."
-                      className="pl-9"
+                      className="field-input pl-9"
                     />
                   </div>
                 </div>
               </CardHeader>
               <CardContent className="space-y-6">
                 {doctorsLoading ? (
-                  <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
-                    <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                    Đang tải bác sĩ...
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {[1,2].map(i => (
+                      <div key={i} className="flex items-start gap-4 rounded-xl border p-4">
+                        <div className="skeleton h-14 w-14 rounded-full" />
+                        <div className="flex-1 space-y-2">
+                          <div className="skeleton h-5 w-36" />
+                          <div className="skeleton h-4 w-48" />
+                          <div className="flex gap-2 pt-1">
+                            <div className="skeleton h-5 w-16 rounded-full" />
+                            <div className="skeleton h-5 w-24 rounded-full" />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ) : availableDoctorsForTime.length === 0 ? (
                   <EmptyState icon={AlertCircle} title="Không còn bác sĩ trống" desc="Vui lòng quay lại chọn khung giờ khác." />
@@ -547,19 +572,13 @@ export default function PatientBookPage() {
                     <ArrowLeft className="mr-2 h-4 w-4" />
                     Quay lại
                   </Button>
-                  <Button onClick={handleSubmit} disabled={submitting}>
+                  <button onClick={handleSubmit} disabled={submitting} className="btn-primary">
                     {submitting ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Đang đặt lịch...
-                      </>
+                      <><Loader2 className="h-4 w-4 animate-spin" />Đang đặt lịch...</>
                     ) : (
-                      <>
-                        Xác nhận đặt lịch
-                        <CheckCircle className="ml-2 h-4 w-4" />
-                      </>
+                      <>Xác nhận đặt lịch <CheckCircle className="h-4 w-4" /></>
                     )}
-                  </Button>
+                  </button>
                 </div>
               </CardContent>
             </Card>

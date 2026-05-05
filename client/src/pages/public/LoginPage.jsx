@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { Eye, EyeOff, Loader2, Mail, Lock, Stethoscope } from "lucide-react";
 import { toast } from "sonner";
 import DentaCareLogo from "../../components/Dentacarelogo";
 import { useAuth } from "../../context/AuthContext";
@@ -124,130 +124,112 @@ const LoginPage = () => {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center overflow-hidden bg-[#F8FAFC] p-4">
-      <section className="w-full max-w-[480px] rounded-[24px] border border-slate-100 bg-white px-8 py-12 shadow-sm md:px-12">
-        <header className="mb-8 flex flex-col items-center text-center">
-          <div className="mb-6">
-            <DentaCareLogo />
+    <div className="flex min-h-screen bg-background">
+      {/* ── Left panel (desktop only) ── */}
+      <div className="hidden lg:flex lg:w-[420px] lg:flex-col lg:items-center lg:justify-center lg:bg-primary lg:p-12">
+        <div className="text-center text-white">
+          <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-white/20">
+            <Stethoscope className="h-8 w-8 text-white" />
           </div>
-          <h1 className="mb-2 text-2xl font-bold text-[#1E293B]">Đăng nhập</h1>
-          <p className="text-sm text-[#64748b]">Nhập thông tin tài khoản để truy cập hệ thống</p>
-        </header>
-
-        <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-          <div className="space-y-1.5">
-            <label htmlFor="email" className="block text-sm font-medium text-[#1E293B]">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              placeholder="email@example.com"
-              value={formData.email}
-              onChange={(e) => setFieldValue("email", e.target.value)}
-              onBlur={() => handleBlur("email")}
-              disabled={loading || googleLoading}
-              aria-invalid={Boolean(errors.email)}
-              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition-all placeholder:text-slate-400 focus:border-transparent focus:ring-2 focus:ring-[#338B9C] disabled:cursor-not-allowed disabled:bg-slate-50"
-            />
-            {errors.email && <p className="text-xs font-medium text-red-600">{errors.email}</p>}
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="password" className="block text-sm font-medium text-[#1E293B]">
-              Mật khẩu
-            </label>
-            <div className="relative">
-              <input
-                id="password"
-                type={showPassword ? "text" : "password"}
-                placeholder="Nhập mật khẩu"
-                value={formData.password}
-                onChange={(e) => setFieldValue("password", e.target.value)}
-                onBlur={() => handleBlur("password")}
-                disabled={loading || googleLoading}
-                aria-invalid={Boolean(errors.password)}
-                className="w-full rounded-xl border border-slate-200 px-4 py-3 pr-11 text-sm outline-none transition-all placeholder:text-slate-400 focus:border-transparent focus:ring-2 focus:ring-[#338B9C] disabled:cursor-not-allowed disabled:bg-slate-50"
-              />
-              <button
-                type="button"
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-slate-600"
-                onClick={() => setShowPassword((current) => !current)}
-                disabled={loading || googleLoading}
-                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-              >
-                {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
-              </button>
-            </div>
-            {errors.password && <p className="text-xs font-medium text-red-600">{errors.password}</p>}
-          </div>
-
-            <div className="text-left">
-              <Link to={getForgotPasswordPath(formData.email)} className="text-sm font-medium text-[#338B9C] hover:underline">
-                Quên mật khẩu?
-              </Link>
-            </div>
-
-          <button
-            type="submit"
-            className="flex w-full items-center justify-center rounded-xl bg-[#338B9C] py-3.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#2a7382] disabled:cursor-not-allowed disabled:opacity-70"
-            disabled={loading || googleLoading}
-          >
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Đang xử lý...
-              </>
-            ) : (
-              "Đăng nhập"
-            )}
-          </button>
-
-          <div className="relative my-6">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-200" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-white px-2 text-slate-500">Hoặc</span>
-            </div>
-          </div>
-
-          {googleClientId ? (
-            <div className={googleLoading ? "pointer-events-none opacity-70" : ""}>
-              <GoogleLogin
-                onSuccess={handleGoogleSuccess}
-                onError={() => toast.error("Đăng nhập Google thất bại")}
-                text="signin_with"
-                shape="rectangular"
-                theme="outline"
-                size="large"
-                width="100%"
-                locale="vi"
-              />
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white py-3.5 text-sm font-semibold text-[#1E293B] shadow-sm transition-colors hover:bg-slate-50"
-              onClick={() => toast.error("Vui lòng cấu hình VITE_GOOGLE_CLIENT_ID để đăng nhập Google")}
-              disabled={loading || googleLoading}
-            >
-              <GoogleIcon />
-              Đăng nhập với Google
-            </button>
-          )}
-        </form>
-
-        <footer className="mt-8 text-center">
-          <p className="text-sm text-slate-500">
-            Chưa có tài khoản?{" "}
-            <Link to="/register" className="font-semibold text-[#338B9C] hover:underline">
-              Đăng ký ngay
-            </Link>
+          <h2 className="mb-3 text-2xl font-bold">DentaCare</h2>
+          <p className="text-sm leading-relaxed text-white/75">
+            Hệ thống quản lý phòng khám nha khoa hiện đại — đặt lịch, theo dõi và chăm sóc răng miệng toàn diện.
           </p>
-        </footer>
-      </section>
-    </main>
+          <div className="mt-8 grid grid-cols-2 gap-3 text-center">
+            {[{v:"50K+",l:"Bệnh nhân"},{v:"20+",l:"Bác sĩ"},{v:"10+",l:"Năm KN"},{v:"4.9★",l:"Đánh giá"}].map(s=>(
+              <div key={s.l} className="rounded-xl bg-white/10 py-3">
+                <div className="text-xl font-bold">{s.v}</div>
+                <div className="text-xs text-white/60">{s.l}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* ── Right panel (form) ── */}
+      <main className="flex flex-1 items-center justify-center p-6">
+        <section className="w-full max-w-[420px]">
+          <header className="mb-7 flex flex-col items-center text-center lg:items-start lg:text-left">
+            <div className="mb-5 lg:hidden">
+              <DentaCareLogo />
+            </div>
+            <h1 className="text-2xl font-bold text-foreground">Đăng nhập</h1>
+            <p className="mt-1 text-sm text-muted-foreground">Nhập thông tin tài khoản để truy cập hệ thống</p>
+          </header>
+
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            <div className="space-y-1">
+              <label htmlFor="email" className="block text-sm font-semibold text-foreground">Email</label>
+              <div className="relative">
+                <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  id="email" type="email" placeholder="email@example.com"
+                  value={formData.email}
+                  onChange={(e) => setFieldValue("email", e.target.value)}
+                  onBlur={() => handleBlur("email")}
+                  disabled={loading || googleLoading}
+                  aria-invalid={Boolean(errors.email)}
+                  className="field-input pl-10"
+                />
+              </div>
+              {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label htmlFor="password" className="text-sm font-semibold text-foreground">Mật khẩu</label>
+                <Link to={getForgotPasswordPath(formData.email)} className="text-xs font-medium text-primary hover:underline">Quên mật khẩu?</Link>
+              </div>
+              <div className="relative">
+                <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  id="password" type={showPassword ? "text" : "password"} placeholder="Nhập mật khẩu"
+                  value={formData.password}
+                  onChange={(e) => setFieldValue("password", e.target.value)}
+                  onBlur={() => handleBlur("password")}
+                  disabled={loading || googleLoading}
+                  aria-invalid={Boolean(errors.password)}
+                  className="field-input pl-10 pr-10"
+                />
+                <button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+                  onClick={() => setShowPassword(v => !v)} disabled={loading || googleLoading}
+                  aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}>
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}
+            </div>
+
+            <button type="submit" className="btn-primary w-full" disabled={loading || googleLoading}>
+              {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Đang xử lý...</> : "Đăng nhập"}
+            </button>
+
+            <div className="relative my-2">
+              <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-border" /></div>
+              <div className="relative flex justify-center text-xs"><span className="bg-background px-2 text-muted-foreground">Hoặc</span></div>
+            </div>
+
+            {googleClientId ? (
+              <div className={googleLoading ? "pointer-events-none opacity-70" : ""}>
+                <GoogleLogin onSuccess={handleGoogleSuccess} onError={() => toast.error("Đăng nhập Google thất bại")}
+                  text="signin_with" shape="rectangular" theme="outline" size="large" width="100%" locale="vi" />
+              </div>
+            ) : (
+              <button type="button"
+                className="flex w-full items-center justify-center gap-3 rounded-full border border-border bg-white py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-muted/60"
+                onClick={() => toast.error("Vui lòng cấu hình VITE_GOOGLE_CLIENT_ID")} disabled={loading || googleLoading}>
+                <GoogleIcon />Đăng nhập với Google
+              </button>
+            )}
+          </form>
+
+          <p className="mt-6 text-center text-sm text-muted-foreground">
+            Chưa có tài khoản?{" "}
+            <Link to="/register" className="font-semibold text-primary hover:underline">Đăng ký ngay</Link>
+          </p>
+        </section>
+      </main>
+    </div>
   );
 };
 

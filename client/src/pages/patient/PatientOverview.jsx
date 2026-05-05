@@ -44,18 +44,17 @@ const formatDate = (date) =>
 
 const getStatusBadge = (appointment) => {
   if (isAppointmentOverdue(appointment)) {
-    return (
-      <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-700">
-        Quá hạn
-      </Badge>
-    );
+    return <span className="badge-status-overdue">Quá hạn</span>;
   }
-  const config = STATUS_CONFIG[appointment?.status] || { label: appointment?.status || "Không rõ", cls: "" };
-  return (
-    <Badge variant="outline" className={config.cls}>
-      {config.label}
-    </Badge>
-  );
+  const MAP = {
+    pending:     <span className="badge-status-pending">Chờ xác nhận</span>,
+    confirmed:   <span className="badge-status-confirmed">Đã xác nhận</span>,
+    completed:   <span className="badge-status-completed">Hoàn thành</span>,
+    cancelled:   <span className="badge-status-cancelled">Đã hủy</span>,
+    rescheduled: <span className="badge-status-pending">Đã đổi lịch</span>,
+    in_progress: <span className="badge-status-confirmed">Đang khám</span>,
+  };
+  return MAP[appointment?.status] ?? <span className="badge-status-pending">{appointment?.status || "Không rõ"}</span>;
 };
 
 export default function PatientOverview() {
@@ -149,8 +148,31 @@ export default function PatientOverview() {
 
   if (loading) {
     return (
-      <div className="flex h-[50vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="space-y-6">
+        <div className="page-heading">
+          <div className="space-y-2">
+            <div className="skeleton h-4 w-28" />
+            <div className="skeleton h-8 w-56" />
+            <div className="skeleton h-4 w-72" />
+          </div>
+          <div className="flex gap-2">
+            <div className="skeleton h-9 w-9 rounded-xl" />
+            <div className="skeleton h-9 w-28 rounded-full" />
+          </div>
+        </div>
+        <div className="skeleton h-48 w-full rounded-2xl" />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[1,2,3,4].map(i => (
+            <div key={i} className="soft-card flex items-center gap-4 p-5">
+              <div className="skeleton h-11 w-11 rounded-xl" />
+              <div className="space-y-2">
+                <div className="skeleton h-3 w-16" />
+                <div className="skeleton h-7 w-10" />
+                <div className="skeleton h-3 w-20" />
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -178,12 +200,14 @@ export default function PatientOverview() {
         </div>
       </div>
 
-      <Card className="overflow-hidden border-primary/10 bg-gradient-to-br from-primary/10 via-background to-cyan-50">
+      {/* ── Hero card ── */}
+      <Card className="overflow-hidden" style={{
+        background: "linear-gradient(135deg, hsl(190 60% 36% / 0.12) 0%, hsl(200 40% 98%) 55%, hsl(170 45% 44% / 0.10) 100%)",
+        borderColor: "hsl(190 60% 36% / 0.15)",
+      }}>
         <CardContent className="grid gap-6 p-5 lg:grid-cols-[1.5fr_1fr] lg:p-6">
           <div className="space-y-4">
-            <Badge variant="outline" className="border-primary/20 bg-background/80 text-primary">
-              Chăm sóc chủ động
-            </Badge>
+            <span className="badge-status-confirmed">Chăm sóc chủ động</span>
             <div>
               <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
                 {nextAppointment ? "Lịch khám gần nhất của bạn" : "Bạn chưa có lịch khám sắp tới"}
@@ -202,30 +226,30 @@ export default function PatientOverview() {
                 </Link>
               </Button>
               <Button variant="outline" asChild>
-                <Link to="/patient/appointments">Xem lịch hẹn</Link>
+                <Link to="/patient/appointments">Đảo lịch hẹn</Link>
               </Button>
             </div>
           </div>
 
-          <div className="rounded-xl border bg-background/90 p-4 shadow-sm">
+          <div className="rounded-xl border bg-white/80 p-4 shadow-sm backdrop-blur-sm">
             {nextAppointment ? (
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-sm text-muted-foreground">Dịch vụ</p>
+                    <p className="text-xs text-muted-foreground">Dịch vụ</p>
                     <p className="font-semibold">{nextAppointment.serviceId?.name || "Dịch vụ nha khoa"}</p>
                   </div>
                   {getStatusBadge(nextAppointment)}
                 </div>
                 <div className="grid gap-3 text-sm sm:grid-cols-2">
                   <div className="rounded-lg bg-muted/50 p-3">
-                    <p className="text-muted-foreground">Thời gian</p>
+                    <p className="text-xs text-muted-foreground">Thời gian</p>
                     <p className="font-medium">{formatDate(nextAppointment.appointmentDate || nextAppointment.date)}</p>
-                    <p className="text-primary">{nextAppointment.startTime || nextAppointment.timeSlot || "Chưa có giờ"}</p>
+                    <p className="text-primary text-xs font-medium">{nextAppointment.startTime || nextAppointment.timeSlot || "Chưa có giờ"}</p>
                   </div>
                   <div className="rounded-lg bg-muted/50 p-3">
-                    <p className="text-muted-foreground">Bác sĩ</p>
-                    <p className="font-medium">
+                    <p className="text-xs text-muted-foreground">Bác sĩ</p>
+                    <p className="font-medium text-sm">
                       BS. {nextAppointment.doctorId?.userId?.fullName || nextAppointment.doctorId?.name || "Đang cập nhật"}
                     </p>
                   </div>

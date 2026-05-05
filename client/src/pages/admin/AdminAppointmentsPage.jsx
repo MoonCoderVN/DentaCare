@@ -220,35 +220,21 @@ export default function AdminAppointmentsPage() {
   };
 
   const getStatusBadge = (status, appointment) => {
-    if (appointment && isAppointmentOverdue(appointment)) {
-      return (
-        <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-200">
-          Quá hạn
-        </Badge>
-      );
-    }
-
-    const config = {
-      pending: "bg-yellow-50 text-yellow-700 border-yellow-200",
-      confirmed: "bg-blue-50 text-blue-700 border-blue-200",
-      in_progress: "bg-indigo-50 text-indigo-700 border-indigo-200",
-      completed: "bg-green-50 text-green-700 border-green-200",
-      cancelled: "bg-red-50 text-red-700 border-red-200",
-      rescheduled: "bg-purple-50 text-purple-700 border-purple-200",
+    if (appointment && isAppointmentOverdue(appointment))
+      return <span className="badge-status-overdue">Quá hạn</span>;
+    const MAP = {
+      pending:     <span className="badge-status-pending">Chờ xác nhận</span>,
+      confirmed:   <span className="badge-status-confirmed">Đã xác nhận</span>,
+      in_progress: <span className="badge-status-confirmed">Đang khám</span>,
+      completed:   <span className="badge-status-completed">Hoàn thành</span>,
+      cancelled:   <span className="badge-status-cancelled">Đã hủy</span>,
+      rescheduled: <span className="badge-status-pending">Đổi lịch</span>,
     };
-    return (
-      <Badge variant="outline" className={config[status] || ""}>
-        {getStatusLabel(status)}
-      </Badge>
-    );
+    return MAP[status] ?? <span className="badge-status-pending">{getStatusLabel(status)}</span>;
   };
 
   if (loading) {
-    return (
-      <div className="flex h-[50vh] items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
+    return <AdminLoadingState label="Đang tải lịch hẹn..." />;
   }
 
   const appointmentStats = {

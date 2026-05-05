@@ -240,11 +240,7 @@ export default function AdminKnowledgePage() {
     </div>
   );
 
-  if (loading) return (
-    <div className="flex h-[50vh] items-center justify-center">
-      <Loader2 className="h-8 w-8 animate-spin text-primary" />
-    </div>
-  );
+  if (loading) return <AdminLoadingState label="Đang tải dữ liệu kiến thức..." />;
 
   return (
     <div className="space-y-6">
@@ -491,10 +487,12 @@ export default function AdminKnowledgePage() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <Badge variant={item.isActive ? "default" : "secondary"} className="cursor-pointer"
-                          onClick={() => toggleItemStatus(item)}>
+                        <span
+                          className={`cursor-pointer ${item.isActive ? 'badge-status-completed' : 'badge-status-cancelled'}`}
+                          onClick={() => toggleItemStatus(item)}
+                        >
                           {item.isActive ? "Hoạt động" : "Tạm tắt"}
-                        </Badge>
+                        </span>
                       </TableCell>
                       <TableCell>
                         <div className="flex justify-end gap-1">

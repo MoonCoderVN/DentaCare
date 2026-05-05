@@ -444,11 +444,7 @@ export default function AdminDoctorsPage() {
   );
 
   if (loading) {
-    return (
-      <div className="flex h-[50vh] items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
+    return <AdminLoadingState label="Đang tải danh sách bác sĩ..." />;
   }
 
   const activeDoctors = doctors.filter((doctor) => doctor.isActive).length;
@@ -552,13 +548,12 @@ export default function AdminDoctorsPage() {
                           )}
                         </TableCell>
                         <TableCell>
-                          <Badge
-                            variant={doctor.isActive ? "default" : "secondary"}
-                            className="cursor-pointer"
-                            onClick={() => toggleDoctorStatus(doctor)}
-                          >
-                            {doctor.isActive ? "Hoạt động" : "Tạm nghỉ"}
-                          </Badge>
+                          <span
+                          className={`cursor-pointer ${doctor.isActive ? 'badge-status-completed' : 'badge-status-cancelled'}`}
+                          onClick={() => toggleDoctorStatus(doctor)}
+                        >
+                          {doctor.isActive ? "Hoạt động" : "Tạm nghỉ"}
+                        </span>
                         </TableCell>
                         <TableCell>
                           <div className="flex justify-end gap-2">

@@ -101,8 +101,20 @@ export default function PatientProfilePage() {
 
   if (loading) {
     return (
-      <div className="flex h-[50vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="space-y-6">
+        <div className="page-heading">
+          <div className="space-y-2"><div className="skeleton h-4 w-28" /><div className="skeleton h-8 w-48" /><div className="skeleton h-4 w-72" /></div>
+        </div>
+        <div className="grid gap-6 xl:grid-cols-[340px_1fr]">
+          <div className="soft-card p-6 space-y-4">
+            <div className="flex flex-col items-center gap-3"><div className="skeleton h-20 w-20 rounded-full" /><div className="skeleton h-5 w-32" /><div className="skeleton h-4 w-40" /></div>
+            {[1,2,3,4].map(i=><div key={i} className="skeleton h-10 w-full rounded-xl" />)}
+          </div>
+          <div className="space-y-6">
+            <div className="soft-card p-6 space-y-4"><div className="skeleton h-6 w-40" /><div className="grid gap-4 sm:grid-cols-2">{[1,2,3,4].map(i=><div key={i} className="skeleton h-10 rounded-xl" />)}<div className="skeleton h-10 rounded-xl sm:col-span-2" /></div></div>
+            <div className="soft-card p-6 space-y-4"><div className="skeleton h-6 w-36" />{[1,2].map(i=><div key={i} className="skeleton h-20 rounded-xl" />)}</div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -205,19 +217,13 @@ export default function PatientProfilePage() {
                 />
               </Field>
               <div className="flex justify-end border-t pt-4">
-                <Button type="submit" disabled={saving}>
+                <button type="submit" disabled={saving} className="btn-primary">
                   {saving ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Đang lưu...
-                    </>
+                    <><Loader2 className="h-4 w-4 animate-spin" />Đang lưu...</>
                   ) : (
-                    <>
-                      <Save className="mr-2 h-4 w-4" />
-                      Lưu thay đổi
-                    </>
+                    <><Save className="h-4 w-4" />Lưu thay đổi</>
                   )}
-                </Button>
+                </button>
               </div>
             </CardContent>
           </Card>

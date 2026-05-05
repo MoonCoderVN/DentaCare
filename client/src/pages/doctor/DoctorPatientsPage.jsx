@@ -39,28 +39,16 @@ const STATUS_LABELS = {
 };
 
 function ApptBadge({ appointment }) {
-  if (isAppointmentOverdue(appointment)) {
-    return (
-      <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-200">
-        Quá hạn
-      </Badge>
-    );
-  }
-
-  const status = appointment?.status;
-  const colorMap = {
-    pending:     "bg-yellow-50 text-yellow-700 border-yellow-200",
-    confirmed:   "bg-blue-50 text-blue-700 border-blue-200",
-    rescheduled: "bg-purple-50 text-purple-700 border-purple-200",
-    in_progress: "bg-indigo-50 text-indigo-700 border-indigo-200",
-    completed:   "bg-green-50 text-green-700 border-green-200",
-    cancelled:   "bg-red-50 text-red-700 border-red-200",
+  if (isAppointmentOverdue(appointment)) return <span className="badge-status-overdue">Quá hạn</span>;
+  const MAP = {
+    pending:     <span className="badge-status-pending">Chờ xác nhận</span>,
+    confirmed:   <span className="badge-status-confirmed">Đã xác nhận</span>,
+    rescheduled: <span className="badge-status-pending">Đổi lịch</span>,
+    in_progress: <span className="badge-status-confirmed">Đang khám</span>,
+    completed:   <span className="badge-status-completed">Hoàn thành</span>,
+    cancelled:   <span className="badge-status-cancelled">Đã hủy</span>,
   };
-  return (
-    <Badge variant="outline" className={colorMap[status] || ""}>
-      {STATUS_LABELS[status] || status}
-    </Badge>
-  );
+  return MAP[appointment?.status] ?? <span className="badge-status-pending">{appointment?.status}</span>;
 }
 
 // ── Patient detail Dialog ─────────────────────────────────────────
@@ -324,8 +312,28 @@ export default function DoctorPatientsPage() {
 
   if (loading) {
     return (
-      <div className="flex h-[50vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="space-y-6">
+        <div className="page-heading">
+          <div className="space-y-2"><div className="skeleton h-4 w-28" /><div className="skeleton h-8 w-48" /><div className="skeleton h-4 w-80" /></div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[1,2,3].map(i=><div key={i} className="skeleton h-20 rounded-2xl" />)}
+        </div>
+        <div className="skeleton h-12 w-full max-w-md rounded-2xl" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {[1,2,3,4,5,6].map(i=>(
+            <div key={i} className="soft-card p-5 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="skeleton h-10 w-10 rounded-full" />
+                <div className="space-y-1.5 flex-1"><div className="skeleton h-4 w-32" /><div className="skeleton h-3 w-24" /></div>
+              </div>
+              <div className="skeleton h-3 w-full" />
+              <div className="grid grid-cols-2 gap-2">
+                <div className="skeleton h-10 rounded-lg" /><div className="skeleton h-10 rounded-lg" />
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -372,12 +380,13 @@ export default function DoctorPatientsPage() {
       <Card className="soft-card">
         <CardContent className="p-4">
           <div className="relative max-w-md">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
+            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="text"
               placeholder="Tìm theo tên, số điện thoại hoặc email..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-9"
+              className="field-input pl-10"
             />
           </div>
         </CardContent>

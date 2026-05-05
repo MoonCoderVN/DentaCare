@@ -7,6 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
 import { Building2, Clock, Mail, Phone, MapPin, Bell, Shield, Loader2 } from "lucide-react";
+import { AdminLoadingState } from "@/components/admin/AdminUI";
 import { toast } from "sonner";
 import axiosInstance from "@/services/axiosInstance";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
@@ -106,11 +107,7 @@ export default function AdminSettingsPage() {
   };
 
   if (loading) {
-    return (
-      <div className="flex justify-center py-20">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
+    return <AdminLoadingState label="Đang tải cài đặt hệ thống..." />;
   }
 
   return (

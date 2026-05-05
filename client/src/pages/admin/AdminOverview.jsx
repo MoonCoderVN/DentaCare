@@ -83,29 +83,44 @@ const AdminOverview = () => {
 
     const getStatusBadge = (status, appointment) => {
         if (appointment && isAppointmentOverdue(appointment)) {
-            return (
-                <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-700">
-                    Quá hạn
-                </Badge>
-            );
+            return <span className="badge-status-overdue">Quá hạn</span>;
         }
-
-        const statusConfig = {
-            pending: { label: "Chờ xác nhận", variant: "secondary" },
-            confirmed: { label: "Đã xác nhận", variant: "default" },
-            completed: { label: "Hoàn thành", variant: "outline" },
-            cancelled: { label: "Đã hủy", variant: "destructive" },
-            rescheduled: { label: "Đổi lịch", variant: "secondary" },
-            in_progress: { label: "Đang khám", variant: "default" },
+        const MAP = {
+            pending:     <span className="badge-status-pending">Chờ xác nhận</span>,
+            confirmed:   <span className="badge-status-confirmed">Đã xác nhận</span>,
+            completed:   <span className="badge-status-completed">Hoàn thành</span>,
+            cancelled:   <span className="badge-status-cancelled">Đã hủy</span>,
+            rescheduled: <span className="badge-status-pending">Đổi lịch</span>,
+            in_progress: <span className="badge-status-confirmed">Đang khám</span>,
         };
-        const config = statusConfig[status] || { label: status, variant: "secondary" };
-        return <Badge variant={config.variant}>{config.label}</Badge>;
+        return MAP[status] ?? <span className="badge-status-pending">{status}</span>;
     };
 
     if (loading) {
         return (
-            <div className="flex h-[50vh] items-center justify-center">
-                <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            <div className="space-y-6">
+                <div className="page-heading">
+                    <div className="space-y-2">
+                        <div className="skeleton h-8 w-48" />
+                        <div className="skeleton h-4 w-64" />
+                    </div>
+                    <div className="skeleton h-9 w-32 rounded-full" />
+                </div>
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+                    {[1,2,3,4].map(i => (
+                        <div key={i} className="stat-card p-5 space-y-3">
+                            <div className="flex items-center justify-between">
+                                <div className="skeleton h-4 w-24" />
+                                <div className="skeleton h-8 w-8 rounded-lg" />
+                            </div>
+                            <div className="skeleton h-8 w-16" />
+                            <div className="skeleton h-3 w-20" />
+                        </div>
+                    ))}
+                </div>
+                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                    {[1,2,3,4].map(i => <div key={i} className="soft-card p-5 space-y-3"><div className="skeleton h-4 w-20" /><div className="skeleton h-9 w-12" /></div>)}
+                </div>
             </div>
         );
     }
@@ -150,7 +165,7 @@ const AdminOverview = () => {
             <div className="page-heading">
                 <div className="min-w-0">
                     <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Dashboard Admin</h1>
-                    <p className="mt-1 text-muted-foreground">Tổng quan hệ thống phòng khám nha khoa</p>
+                    <p className="mt-1 text-sm text-muted-foreground">Tổng quan hệ thống phòng khám nha khoa</p>
                 </div>
                 <Button asChild>
                     <Link to="/admin/reports">
@@ -160,79 +175,49 @@ const AdminOverview = () => {
                 </Button>
             </div>
 
+            {/* ── Primary stat cards ── */}
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
                 {statCards.map((stat) => (
-                    <Card key={stat.title} className="stat-card">
-                        <CardHeader className="flex flex-row items-center justify-between pb-2">
+                    <Card key={stat.title} className="stat-card overflow-hidden">
+                        {/* colored top accent bar */}
+                        <div className={`h-1 w-full ${stat.bgColor.replace("bg-","bg-").replace("-50","-400")}`} />
+                        <CardHeader className="flex flex-row items-center justify-between pb-2 pt-4">
                             <CardTitle className="text-sm font-medium text-muted-foreground">
                                 {stat.title}
                             </CardTitle>
-                            <div className={`rounded-lg p-2 ${stat.bgColor}`}>
+                            <div className={`rounded-xl p-2.5 ${stat.bgColor}`}>
                                 <stat.icon className={`h-4 w-4 ${stat.color}`} />
                             </div>
                         </CardHeader>
                         <CardContent>
-                            <div className="text-2xl font-bold">{stat.value}</div>
-                            <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                                <span>{stat.description}</span>
-                            </div>
+                            <div className="text-3xl font-bold tabular-nums">{stat.value}</div>
+                            <p className="mt-1 text-xs text-muted-foreground">{stat.description}</p>
                         </CardContent>
                     </Card>
                 ))}
             </div>
 
+            {/* ── Secondary status cards ── */}
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                <Card className="soft-card">
-                    <CardHeader className="flex flex-row items-center gap-2 pb-2">
-                        <CheckCircle2 className="h-5 w-5 text-green-500" />
-                        <CardTitle className="text-base">Hoàn thành</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-3xl font-bold text-green-600">
-                            {stats?.completedAppointments || 0}
-                        </div>
-                        <p className="text-sm text-muted-foreground">lịch hẹn thành công</p>
-                    </CardContent>
-                </Card>
-
-                <Card className="soft-card">
-                    <CardHeader className="flex flex-row items-center gap-2 pb-2">
-                        <Clock className="h-5 w-5 text-amber-500" />
-                        <CardTitle className="text-base">Chờ xác nhận</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-3xl font-bold text-amber-600">
-                            {stats?.pendingAppointments || 0}
-                        </div>
-                        <p className="text-sm text-muted-foreground">lịch hẹn cần xử lý</p>
-                    </CardContent>
-                </Card>
-
-                <Card className="soft-card">
-                    <CardHeader className="flex flex-row items-center gap-2 pb-2">
-                        <AlertCircle className="h-5 w-5 text-orange-500" />
-                        <CardTitle className="text-base">Quá hạn</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-3xl font-bold text-orange-600">
-                            {overdueAppointmentsCount}
-                        </div>
-                        <p className="text-sm text-muted-foreground">lịch hẹn đã quá giờ</p>
-                    </CardContent>
-                </Card>
-
-                <Card className="soft-card">
-                    <CardHeader className="flex flex-row items-center gap-2 pb-2">
-                        <AlertCircle className="h-5 w-5 text-red-500" />
-                        <CardTitle className="text-base">Đã hủy</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-3xl font-bold text-red-600">
-                            {stats?.cancelledAppointments || 0}
-                        </div>
-                        <p className="text-sm text-muted-foreground">lịch hẹn bị hủy</p>
-                    </CardContent>
-                </Card>
+                {[
+                    { label: "Hoàn thành",    value: stats?.completedAppointments || 0,  note: "lịch thành công", icon: CheckCircle2, iconCls: "text-green-500", valCls: "text-green-600", bg: "bg-green-50" },
+                    { label: "Chờ xác nhận",  value: stats?.pendingAppointments || 0,    note: "cần xử lý",       icon: Clock,        iconCls: "text-amber-500", valCls: "text-amber-600", bg: "bg-amber-50" },
+                    { label: "Quá hạn",       value: overdueAppointmentsCount,            note: "đã quá giờ",     icon: AlertCircle,  iconCls: "text-orange-500", valCls: "text-orange-600", bg: "bg-orange-50" },
+                    { label: "Đã hủy",        value: stats?.cancelledAppointments || 0,  note: "bị hủy",         icon: AlertCircle,  iconCls: "text-red-500",    valCls: "text-red-600",    bg: "bg-red-50" },
+                ].map(s => (
+                    <Card key={s.label} className="soft-card">
+                        <CardContent className="flex items-center gap-4 p-5">
+                            <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${s.bg}`}>
+                                <s.icon className={`h-5 w-5 ${s.iconCls}`} />
+                            </div>
+                            <div>
+                                <p className="text-sm text-muted-foreground">{s.label}</p>
+                                <p className={`text-2xl font-bold tabular-nums ${s.valCls}`}>{s.value}</p>
+                                <p className="text-xs text-muted-foreground">{s.note}</p>
+                            </div>
+                        </CardContent>
+                    </Card>
+                ))}
             </div>
 
             <div className="grid gap-6 lg:grid-cols-3">
@@ -258,17 +243,17 @@ const AdminOverview = () => {
                                     return (
                                         <div
                                             key={apt._id}
-                                            className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between"
+                                            className="interactive-row flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
                                         >
-                                            <div className="min-w-0 space-y-1">
-                                                <p className="font-medium">{patientName}</p>
-                                                <p className="text-sm text-muted-foreground">
-                                                    {serviceName} - BS. {doctorName}
+                                            <div className="min-w-0">
+                                                <p className="text-sm font-semibold text-foreground">{patientName}</p>
+                                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                                    {serviceName} · BS. {doctorName}
                                                 </p>
                                             </div>
-                                            <div className="space-y-1 sm:text-right">
-                                                <p className="text-sm font-medium">
-                                                    {date ? new Date(date).toLocaleDateString("vi-VN") : "-"} - {time || "-"}
+                                            <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
+                                                <p className="text-xs font-medium text-foreground">
+                                                    {date ? new Date(date).toLocaleDateString("vi-VN") : "-"}{time ? ` lúc ${time}` : ""}
                                                 </p>
                                                 {getStatusBadge(apt.status, apt)}
                                             </div>
@@ -288,31 +273,20 @@ const AdminOverview = () => {
                         <CardTitle>Thao tác nhanh</CardTitle>
                         <CardDescription>Các chức năng thường dùng</CardDescription>
                     </CardHeader>
-                    <CardContent className="space-y-3">
-                        <Button variant="outline" className="w-full justify-start whitespace-normal text-left" asChild>
-                            <Link to="/admin/appointments">
-                                <Calendar className="mr-2 h-4 w-4" />
-                                Quản lý lịch hẹn
+                    <CardContent className="space-y-2">
+                        {[
+                            { to: "/admin/appointments", label: "Quản lý lịch hẹn",    icon: Calendar,   bg: "bg-blue-50",   iconCls: "text-blue-600" },
+                            { to: "/admin/doctors",      label: "Quản lý bác sĩ",      icon: Stethoscope, bg: "bg-purple-50", iconCls: "text-purple-600" },
+                            { to: "/admin/services",     label: "Quản lý dịch vụ",     icon: TrendingUp,  bg: "bg-amber-50",  iconCls: "text-amber-600" },
+                            { to: "/admin/knowledge",    label: "Kiến thức AI",         icon: Database,    bg: "bg-green-50",  iconCls: "text-green-600" },
+                        ].map(item => (
+                            <Link key={item.to} to={item.to} className="interactive-row flex items-center gap-3">
+                                <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${item.bg}`}>
+                                    <item.icon className={`h-4 w-4 ${item.iconCls}`} />
+                                </div>
+                                <span className="text-sm font-medium">{item.label}</span>
                             </Link>
-                        </Button>
-                        <Button variant="outline" className="w-full justify-start whitespace-normal text-left" asChild>
-                            <Link to="/admin/doctors">
-                                <Stethoscope className="mr-2 h-4 w-4" />
-                                Quản lý bác sĩ
-                            </Link>
-                        </Button>
-                        <Button variant="outline" className="w-full justify-start whitespace-normal text-left" asChild>
-                            <Link to="/admin/services">
-                                <TrendingUp className="mr-2 h-4 w-4" />
-                                Quản lý dịch vụ
-                            </Link>
-                        </Button>
-                        <Button variant="outline" className="w-full justify-start whitespace-normal text-left" asChild>
-                            <Link to="/admin/knowledge">
-                                <Database className="mr-2 h-4 w-4" />
-                                Cập nhật Kiến thức AI
-                            </Link>
-                        </Button>
+                        ))}
                     </CardContent>
                 </Card>
             </div>

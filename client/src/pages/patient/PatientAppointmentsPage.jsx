@@ -57,19 +57,16 @@ const getDoctorName = (appt) => appt.doctorId?.userId?.fullName || appt.doctorId
 const getServiceName = (appt) => appt.serviceId?.name || appt.serviceName || "Dịch vụ nha khoa";
 
 const getStatusBadge = (appointment) => {
-  if (isAppointmentOverdue(appointment)) {
-    return (
-      <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-700">
-        Quá hạn
-      </Badge>
-    );
-  }
-  const config = STATUS_CONFIG[appointment?.status] || { label: appointment?.status || "Không rõ", cls: "" };
-  return (
-    <Badge variant="outline" className={config.cls}>
-      {config.label}
-    </Badge>
-  );
+  if (isAppointmentOverdue(appointment)) return <span className="badge-status-overdue">Quá hạn</span>;
+  const MAP = {
+    pending:     <span className="badge-status-pending">Chờ xác nhận</span>,
+    confirmed:   <span className="badge-status-confirmed">Đã xác nhận</span>,
+    in_progress: <span className="badge-status-confirmed">Đang khám</span>,
+    completed:   <span className="badge-status-completed">Hoàn thành</span>,
+    cancelled:   <span className="badge-status-cancelled">Đã hủy</span>,
+    rescheduled: <span className="badge-status-pending">Đã đổi lịch</span>,
+  };
+  return MAP[appointment?.status] ?? <span className="badge-status-pending">{appointment?.status || "Không rõ"}</span>;
 };
 
 export default function PatientAppointmentsPage() {
@@ -224,8 +221,18 @@ export default function PatientAppointmentsPage() {
 
   if (loading) {
     return (
-      <div className="flex h-[50vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="space-y-6">
+        <div className="page-heading">
+          <div className="space-y-2"><div className="skeleton h-4 w-20" /><div className="skeleton h-8 w-48" /><div className="skeleton h-4 w-64" /></div>
+          <div className="skeleton h-9 w-32 rounded-full" />
+        </div>
+        <div className="soft-card p-4 space-y-3">
+          <div className="flex gap-2">{[1,2,3,4].map(i=><div key={i} className="skeleton h-8 w-24 rounded-full" />)}</div>
+          <div className="skeleton h-10 w-full rounded-2xl" />
+        </div>
+        <div className="soft-card p-4 space-y-3">
+          {[1,2,3,4,5].map(i=><div key={i} className="skeleton h-14 w-full rounded-xl" />)}
+        </div>
       </div>
     );
   }
@@ -247,29 +254,36 @@ export default function PatientAppointmentsPage() {
       </div>
 
       <Card className="soft-card">
-        <CardContent className="space-y-4 p-4">
-          <div className="flex gap-2 overflow-x-auto pb-1">
+        <CardContent className="space-y-3 p-4">
+          {/* Filter pills */}
+          <div className="flex flex-wrap gap-2">
             {STATUS_FILTERS.map((item) => (
-              <Button
+              <button
                 key={item.value}
                 type="button"
-                variant={filter === item.value ? "default" : "outline"}
-                size="sm"
                 onClick={() => setFilter(item.value)}
-                className="shrink-0"
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-all duration-150 ${
+                  filter === item.value
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "border border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                }`}
               >
                 {item.label}
-                <span className="ml-2 rounded-full bg-background/30 px-1.5 text-xs">{statusCounts[item.value] || 0}</span>
-              </Button>
+                <span className={`rounded-full px-1.5 py-0.5 text-xs font-semibold ${
+                  filter === item.value ? "bg-white/20" : "bg-muted"
+                }`}>{statusCounts[item.value] || 0}</span>
+              </button>
             ))}
           </div>
+          {/* Search */}
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="text"
               placeholder="Tìm theo bác sĩ hoặc dịch vụ..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-9"
+              className="field-input pl-10"
             />
           </div>
         </CardContent>
@@ -482,36 +496,30 @@ function AppointmentActions({ appointment, canModify, onDetail, onReschedule, on
 
 function AppointmentCard({ appointment, canModify, onDetail, onReschedule, onCancel }) {
   return (
-    <div className="rounded-xl border bg-card p-4 shadow-sm">
+    <div className="rounded-xl border bg-card p-4" style={{boxShadow:"var(--shadow-card)"}}>
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="font-semibold">{getServiceName(appointment)}</p>
-          <p className="mt-1 text-sm text-muted-foreground">BS. {getDoctorName(appointment)}</p>
+        <div className="min-w-0">
+          <p className="font-semibold truncate">{getServiceName(appointment)}</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">BS. {getDoctorName(appointment)}</p>
         </div>
         {getStatusBadge(appointment)}
       </div>
-      <div className="mt-4 grid gap-2 text-sm">
-        <p className="flex items-center gap-2">
-          <Calendar className="h-4 w-4 text-primary" />
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <Calendar className="h-3.5 w-3.5 text-primary" />
           {formatDate(getEffectiveDate(appointment))}
-        </p>
-        <p className="flex items-center gap-2">
-          <Clock className="h-4 w-4 text-primary" />
+        </span>
+        <span className="flex items-center gap-1.5">
+          <Clock className="h-3.5 w-3.5 text-primary" />
           {getEffectiveTime(appointment) || "-"}
-        </p>
+        </span>
       </div>
-      <div className="mt-4 flex justify-end gap-2">
-        <Button variant="outline" size="sm" onClick={() => onDetail(appointment)}>
-          Chi tiết
-        </Button>
+      <div className="mt-3 flex justify-end gap-2 border-t pt-3">
+        <button onClick={() => onDetail(appointment)} className="btn-ghost px-3 py-1.5 text-xs">Chi tiết</button>
         {canModify && (
           <>
-            <Button variant="outline" size="sm" onClick={() => onReschedule(appointment)}>
-              Đổi lịch
-            </Button>
-            <Button variant="destructive" size="sm" onClick={() => onCancel(appointment)}>
-              Hủy
-            </Button>
+            <button onClick={() => onReschedule(appointment)} className="btn-ghost px-3 py-1.5 text-xs text-orange-600" style={{borderColor:"rgb(254 215 170)"}}>Đổi lịch</button>
+            <button onClick={() => onCancel(appointment)} className="inline-flex items-center justify-center rounded-full border border-red-200 bg-transparent px-3 py-1.5 text-xs font-semibold text-red-600 transition-all duration-150 hover:bg-red-50">Hủy</button>
           </>
         )}
       </div>

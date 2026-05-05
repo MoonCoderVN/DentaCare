@@ -305,35 +305,17 @@ export default function DoctorSchedulePage() {
   };
 
   const getStatusBadge = (status, appointment) => {
-    if (appointment && isAppointmentOverdue(appointment)) {
-      return (
-        <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-200">
-          Quá hạn
-        </Badge>
-      );
-    }
-
-    const map = {
-      pending: "bg-yellow-50 text-yellow-700 border-yellow-200",
-      confirmed: "bg-blue-50 text-blue-700 border-blue-200",
-      in_progress: "bg-indigo-50 text-indigo-700 border-indigo-200",
-      completed: "bg-green-50 text-green-700 border-green-200",
-      cancelled: "bg-red-50 text-red-700 border-red-200",
-      rescheduled: "bg-purple-50 text-purple-700 border-purple-200",
+    if (appointment && isAppointmentOverdue(appointment))
+      return <span className="badge-status-overdue">Quá hạn</span>;
+    const MAP = {
+      pending:     <span className="badge-status-pending">Chờ khám</span>,
+      confirmed:   <span className="badge-status-confirmed">Đã xác nhận</span>,
+      in_progress: <span className="badge-status-confirmed">Đang khám</span>,
+      completed:   <span className="badge-status-completed">Hoàn thành</span>,
+      cancelled:   <span className="badge-status-cancelled">Đã hủy</span>,
+      rescheduled: <span className="badge-status-pending">Đổi lịch</span>,
     };
-    const labels = {
-      pending: "Chờ khám",
-      confirmed: "Đã xác nhận",
-      in_progress: "Đang khám",
-      completed: "Hoàn thành",
-      cancelled: "Đã hủy",
-      rescheduled: "Đổi lịch — chờ xác nhận lại",
-    };
-    return (
-      <Badge variant="outline" className={map[status] || ""}>
-        {labels[status] || status}
-      </Badge>
-    );
+    return MAP[status] ?? <span className="badge-status-pending">{status}</span>;
   };
 
   const weekDays = getWeekDays();
@@ -406,30 +388,39 @@ export default function DoctorSchedulePage() {
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Card className="stat-card">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Hôm nay</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-primary">{todayActionableCount}</div>
-            <p className="mt-1 text-xs text-muted-foreground">lịch hôm nay cần xử lý</p>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-muted-foreground">Hôm nay</p>
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                <Calendar className="h-4 w-4 text-primary" />
+              </div>
+            </div>
+            <div className="mt-2 text-2xl font-bold text-primary">{todayActionableCount}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">lịch hôm nay cần xử lý</p>
           </CardContent>
         </Card>
         <Card className="stat-card">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Cần xử lý</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-yellow-600">{actionableAllCount}</div>
-            <p className="mt-1 text-xs text-muted-foreground">lịch chưa quá hạn cần theo dõi</p>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-muted-foreground">Cần xử lý</p>
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-yellow-50">
+                <Clock className="h-4 w-4 text-yellow-600" />
+              </div>
+            </div>
+            <div className="mt-2 text-2xl font-bold text-yellow-600">{actionableAllCount}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">lịch chưa quá hạn cần theo dõi</p>
           </CardContent>
         </Card>
         <Card className="stat-card">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Tuần này</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{totalThisWeek}</div>
-            <p className="mt-1 text-xs text-muted-foreground">{filteredTotal} lịch theo bộ lọc</p>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-muted-foreground">Tuần này</p>
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100">
+                <Users className="h-4 w-4 text-slate-600" />
+              </div>
+            </div>
+            <div className="mt-2 text-2xl font-bold">{totalThisWeek}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">{filteredTotal} lịch theo bộ lọc</p>
           </CardContent>
         </Card>
       </div>
@@ -681,8 +672,16 @@ export default function DoctorSchedulePage() {
           </div>
 
           {loading ? (
-            <div className="flex h-[50vh] items-center justify-center">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            <div className="grid grid-cols-7 gap-2">
+              {[1,2,3,4,5,6,7].map(i=>(
+                <div key={i} className="min-h-[140px]">
+                  <div className="skeleton h-12 w-full rounded-t-md mb-1" />
+                  <div className="space-y-1">
+                    <div className="skeleton h-10 rounded" />
+                    <div className="skeleton h-10 rounded" />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : (
             <>

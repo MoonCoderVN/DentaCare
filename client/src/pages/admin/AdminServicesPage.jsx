@@ -327,11 +327,7 @@ export default function AdminServicesPage() {
   };
 
   if (loading) {
-    return (
-      <div className="flex h-[50vh] items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
+    return <AdminLoadingState label="Đang tải danh sách dịch vụ..." />;
   }
 
   return (
@@ -429,13 +425,12 @@ export default function AdminServicesPage() {
                       </TableCell>
                       <TableCell>{service.duration || 30} phút</TableCell>
                       <TableCell>
-                        <Badge
-                          variant={service.isActive ? "default" : "secondary"}
-                          className="cursor-pointer"
+                        <span
+                          className={`cursor-pointer ${service.isActive ? 'badge-status-completed' : 'badge-status-cancelled'}`}
                           onClick={() => toggleServiceStatus(service)}
                         >
                           {service.isActive ? "Hoạt động" : "Tạm ngưng"}
-                        </Badge>
+                        </span>
                       </TableCell>
                       <TableCell>
                         <div className="flex justify-end gap-2">
@@ -471,9 +466,12 @@ export default function AdminServicesPage() {
                         <p className="font-semibold">{service.name}</p>
                         <p className="line-clamp-2 text-sm text-muted-foreground">{service.description}</p>
                       </div>
-                      <Badge variant={service.isActive ? "default" : "secondary"} onClick={() => toggleServiceStatus(service)}>
+                      <span
+                        className={`cursor-pointer ${service.isActive ? 'badge-status-completed' : 'badge-status-cancelled'}`}
+                        onClick={() => toggleServiceStatus(service)}
+                      >
                         {service.isActive ? "Hoạt động" : "Tạm ngưng"}
-                      </Badge>
+                      </span>
                     </div>
                     <div className="mt-3 flex flex-wrap gap-2 text-sm">
                       <Badge variant="outline">{service.category || "Khác"}</Badge>

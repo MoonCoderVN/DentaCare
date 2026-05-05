@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Mail, Phone, ShieldCheck, Loader2, KeyRound, Eye, EyeOff, Building2, Clock, MapPin } from "lucide-react";
 import axiosInstance from "@/services/axiosInstance";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
+import { AdminLoadingState } from "@/components/admin/AdminUI";
 
 export default function AdminProfilePage() {
   const { user, setUser } = useAuth();
@@ -152,11 +153,7 @@ export default function AdminProfilePage() {
   };
 
   if (loading) {
-    return (
-      <div className="flex h-[50vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
+    return <AdminLoadingState label="Đang tải hồ sơ..." />;
   }
 
   return (

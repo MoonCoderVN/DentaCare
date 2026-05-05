@@ -39,6 +39,9 @@
 
   --animate-accordion-down: accordion-down 0.2s ease-out;
   --animate-accordion-up: accordion-up 0.2s ease-out;
+  --animate-fade-in-up: fade-in-up 0.4s ease-out both;
+  --animate-fade-in: fade-in 0.3s ease-out both;
+  --animate-slide-in-left: slide-in-left 0.35s ease-out both;
 
   @keyframes accordion-down {
     from { height: 0; }
@@ -48,97 +51,133 @@
     from { height: var(--radix-accordion-content-height); }
     to { height: 0; }
   }
+  @keyframes fade-in-up {
+    from { opacity: 0; transform: translateY(16px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+  @keyframes slide-in-left {
+    from { opacity: 0; transform: translateX(-16px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes shimmer {
+    0%   { background-position: -200% center; }
+    100% { background-position: 200% center; }
+  }
 }
 
 @layer base {
   :root {
-    --background: hsl(190 60% 99%);
-    --foreground: hsl(220 30% 20%);
+    /* ── Brand Colors (teal/cyan — healthcare professional) ── */
+    --background:   hsl(200 40% 98%);
+    --foreground:   hsl(220 25% 14%);
 
-    --card: hsl(0 0% 100%);
-    --card-foreground: hsl(220 30% 20%);
+    --card:          hsl(0 0% 100%);
+    --card-foreground: hsl(220 25% 14%);
 
-    --popover: hsl(0 0% 100%);
-    --popover-foreground: hsl(220 30% 20%);
+    --popover:       hsl(0 0% 100%);
+    --popover-foreground: hsl(220 25% 14%);
 
-    --primary: hsl(190 55% 40%);
+    --primary:       hsl(190 60% 36%);
+    --primary-hover: hsl(190 60% 30%);
     --primary-foreground: hsl(0 0% 100%);
 
-    --secondary: hsl(200 30% 95%);
-    --secondary-foreground: hsl(220 30% 30%);
+    --secondary:     hsl(200 25% 94%);
+    --secondary-foreground: hsl(220 25% 25%);
 
-    --muted: hsl(200 20% 96%);
-    --muted-foreground: hsl(220 15% 50%);
+    --muted:         hsl(200 18% 95%);
+    --muted-foreground: hsl(220 12% 48%);
 
-    --accent: hsl(170 40% 50%);
+    --accent:        hsl(170 45% 44%);
     --accent-foreground: hsl(0 0% 100%);
 
-    --destructive: hsl(0 84% 55%);
+    --destructive:   hsl(0 72% 51%);
     --destructive-foreground: hsl(0 0% 100%);
 
-    --border: hsl(200 20% 90%);
-    --input: hsl(200 20% 92%);
-    --ring: hsl(190 55% 40%);
+    --success:       hsl(145 50% 40%);
+    --warning:       hsl(38 90% 50%);
 
-    --radius: 0.625rem;
+    --border:        hsl(210 18% 88%);
+    --input:         hsl(210 18% 88%);
+    --ring:          hsl(190 60% 36%);
 
-    --sidebar: hsl(200 30% 98%);
-    --sidebar-foreground: hsl(220 30% 20%);
-    --sidebar-primary: hsl(190 55% 40%);
+    /* ── Border Radius — from DESIGN.md ── */
+    --radius: 0.5rem;      /* 8px  default */
+    --radius-sm: 0.375rem; /* 6px  */
+    --radius-md: 0.75rem;  /* 12px */
+    --radius-lg: 1rem;     /* 16px */
+    --radius-xl: 1.25rem;  /* 20px */
+    --radius-2xl: 1.5rem;  /* 24px */
+    --radius-full: 9999px;
+
+    /* ── Shadows — adapted from DESIGN.md palette-aligned shadows ── */
+    --shadow-sm:   0 1px 3px 0 rgba(0, 150, 170, 0.08), 0 1px 2px -1px rgba(0,0,0,0.06);
+    --shadow-md:   0 2px 8px 0 rgba(0, 150, 170, 0.12), 0 2px 4px -1px rgba(0,0,0,0.06);
+    --shadow-lg:   0 4px 20px 0 rgba(0, 150, 170, 0.18), 0 4px 8px -2px rgba(0,0,0,0.08);
+    --shadow-card: 0 2px 8px 0 rgba(0, 150, 170, 0.10);
+    --shadow-elevated: 0 4px 32px 0 rgba(0, 150, 170, 0.20);
+    --shadow-focus: 0 0 0 3px rgba(26, 158, 172, 0.25);
+
+    /* ── Sidebar ── */
+    --sidebar:       hsl(200 25% 97%);
+    --sidebar-foreground: hsl(220 25% 14%);
+    --sidebar-primary: hsl(190 60% 36%);
     --sidebar-primary-foreground: hsl(0 0% 100%);
-    --sidebar-accent: hsl(200 25% 94%);
-    --sidebar-accent-foreground: hsl(220 30% 30%);
-    --sidebar-border: hsl(200 20% 90%);
-    --sidebar-ring: hsl(190 55% 40%);
+    --sidebar-accent: hsl(200 20% 92%);
+    --sidebar-accent-foreground: hsl(220 25% 25%);
+    --sidebar-border: hsl(210 18% 88%);
+    --sidebar-ring:  hsl(190 60% 36%);
+
+    /* ── Section backgrounds ── */
+    --surface-subtle: hsl(200 30% 96%);
+    --surface-tinted: hsl(190 25% 95%);
   }
 
   .dark {
-    --background: hsl(222.2 84% 4.9%);
-    --foreground: hsl(210 40% 98%);
-
-    --card: hsl(222.2 84% 4.9%);
-    --card-foreground: hsl(210 40% 98%);
-
-    --popover: hsl(222.2 84% 4.9%);
-    --popover-foreground: hsl(210 40% 98%);
-
-    --primary: hsl(217.2 91.2% 59.8%);
-    --primary-foreground: hsl(222.2 47.4% 11.2%);
-
-    --secondary: hsl(217.2 32.6% 17.5%);
-    --secondary-foreground: hsl(210 40% 98%);
-
-    --muted: hsl(217.2 32.6% 17.5%);
-    --muted-foreground: hsl(215 20.2% 65.1%);
-
-    --accent: hsl(217.2 32.6% 17.5%);
-    --accent-foreground: hsl(210 40% 98%);
-
-    --destructive: hsl(0 62.8% 30.6%);
-    --destructive-foreground: hsl(210 40% 98%);
-
-    --border: hsl(217.2 32.6% 17.5%);
-    --input: hsl(217.2 32.6% 17.5%);
-    --ring: hsl(224.3 76.3% 48%);
-
-    --sidebar: hsl(222.2 84% 7%);
-    --sidebar-foreground: hsl(210 40% 98%);
-    --sidebar-primary: hsl(217.2 91.2% 59.8%);
-    --sidebar-primary-foreground: hsl(222.2 47.4% 11.2%);
-    --sidebar-accent: hsl(217.2 32.6% 17.5%);
-    --sidebar-accent-foreground: hsl(210 40% 98%);
-    --sidebar-border: hsl(217.2 32.6% 17.5%);
-    --sidebar-ring: hsl(224.3 76.3% 48%);
+    --background:   hsl(220 20% 8%);
+    --foreground:   hsl(210 30% 95%);
+    --card:          hsl(220 20% 10%);
+    --card-foreground: hsl(210 30% 95%);
+    --popover:       hsl(220 20% 10%);
+    --popover-foreground: hsl(210 30% 95%);
+    --primary:       hsl(190 55% 50%);
+    --primary-foreground: hsl(220 20% 8%);
+    --secondary:     hsl(220 15% 18%);
+    --secondary-foreground: hsl(210 30% 85%);
+    --muted:         hsl(220 15% 18%);
+    --muted-foreground: hsl(215 15% 58%);
+    --accent:        hsl(170 40% 45%);
+    --accent-foreground: hsl(220 20% 8%);
+    --destructive:   hsl(0 62% 42%);
+    --destructive-foreground: hsl(210 30% 95%);
+    --border:        hsl(220 15% 20%);
+    --input:         hsl(220 15% 20%);
+    --ring:          hsl(190 55% 50%);
+    --sidebar:       hsl(220 20% 8%);
+    --sidebar-foreground: hsl(210 30% 95%);
+    --sidebar-primary: hsl(190 55% 50%);
+    --sidebar-primary-foreground: hsl(220 20% 8%);
+    --sidebar-accent: hsl(220 15% 18%);
+    --sidebar-accent-foreground: hsl(210 30% 85%);
+    --sidebar-border: hsl(220 15% 20%);
+    --sidebar-ring:  hsl(190 55% 50%);
   }
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    box-sizing: border-box;
   }
+
   body {
     @apply bg-background text-foreground;
-    font-family: 'Inter', 'Geist', system-ui, sans-serif;
+    font-family: 'Be Vietnam Pro', 'Inter', system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -151,51 +190,87 @@
     min-height: 100vh;
   }
 
-  img,
-  svg {
+  img, svg {
     display: block;
   }
-}
 
-@layer components {
-  .page-heading {
-    @apply flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between;
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Be Vietnam Pro', 'Inter', system-ui, sans-serif;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    color: hsl(220 25% 14%);
   }
 
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: hsl(210 18% 80%); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: hsl(190 50% 55%); }
+}
+
+/* ════════════════════════════════════════════════
+   COMPONENT CLASSES
+   ════════════════════════════════════════════════ */
+@layer components {
+
+  /* ── Page layout ── */
+  .page-heading {
+    @apply flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between;
+  }
+
+  /* ── Cards ── */
   .stat-card {
-    @apply overflow-hidden rounded-xl border bg-card shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md;
+    @apply overflow-hidden rounded-xl border bg-card transition-all duration-200;
+    box-shadow: var(--shadow-card);
+  }
+  .stat-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-lg);
   }
 
   .soft-card {
-    @apply rounded-xl border bg-card shadow-sm;
+    @apply rounded-xl border bg-card;
+    box-shadow: var(--shadow-card);
   }
 
+  .elevated-card {
+    @apply rounded-2xl bg-card;
+    border: none;
+    box-shadow: var(--shadow-elevated);
+  }
+
+  /* ── Interactive row ── */
   .interactive-row {
-    @apply rounded-lg border bg-card p-4 transition-colors hover:bg-muted/50;
+    @apply rounded-lg border bg-card px-4 py-3 transition-colors cursor-pointer;
+  }
+  .interactive-row:hover {
+    background: hsl(var(--muted) / 0.5);
   }
 
+  /* ── Admin specifics ── */
   .admin-list-card {
-    @apply rounded-xl border bg-card p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md;
+    @apply rounded-xl border bg-card p-4 transition-all duration-200;
+    box-shadow: var(--shadow-card);
+  }
+  .admin-list-card:hover {
+    transform: translateY(-2px);
+    border-color: hsl(var(--primary) / 0.3);
+    box-shadow: var(--shadow-lg);
   }
 
   .admin-table-wrap {
-    @apply overflow-hidden rounded-xl border bg-card shadow-sm;
+    @apply overflow-hidden rounded-xl border bg-card;
+    box-shadow: var(--shadow-sm);
   }
 
   .admin-section-title {
-    @apply text-base font-semibold tracking-tight text-foreground;
-  }
-
-  .admin-page-shell > * {
-    @apply w-full;
-  }
-
-  .admin-page-shell > .space-y-6 {
-    @apply space-y-8;
+    @apply text-sm font-semibold uppercase tracking-wider text-muted-foreground;
   }
 
   [data-admin-portal] .page-heading {
-    @apply rounded-2xl border bg-card/95 p-5 shadow-sm sm:p-6;
+    @apply rounded-xl border bg-card/95 px-5 py-4 sm:px-6;
+    box-shadow: var(--shadow-sm);
   }
 
   [data-admin-portal] .stat-card,
@@ -205,32 +280,181 @@
     @apply rounded-2xl;
   }
 
-  [data-admin-portal] .stat-card > div,
-  [data-admin-portal] .soft-card > div {
-    @apply px-5;
+  [data-admin-portal] table   { @apply text-sm; }
+  [data-admin-portal] thead   { @apply bg-muted/50; }
+  [data-admin-portal] th      { @apply h-10 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-muted-foreground; }
+  [data-admin-portal] td      { @apply align-middle; }
+  [data-admin-portal] tbody tr { @apply transition-colors hover:bg-muted/40; }
+  [data-admin-portal] .rounded-md.border:has(table) { @apply rounded-xl; box-shadow: var(--shadow-sm); }
+
+  /* ── Inputs — from DESIGN.md: 24px radius, 40px height, warm bg ── */
+  .field-input {
+    @apply w-full rounded-2xl border border-border bg-white px-4 py-2.5 text-sm
+           text-foreground placeholder:text-muted-foreground/60
+           transition-all duration-150 outline-none
+           focus:border-primary focus:ring-0
+           disabled:cursor-not-allowed disabled:bg-muted/40 disabled:opacity-60;
+    height: 40px;
+    box-shadow: none;
+  }
+  .field-input:focus {
+    box-shadow: var(--shadow-focus);
+  }
+  .field-input[aria-invalid="true"] {
+    border-color: hsl(var(--destructive));
   }
 
-  [data-admin-portal] table {
-    @apply text-sm;
+  /* ── Buttons ── */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full
+           bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground
+           transition-all duration-150
+           disabled:cursor-not-allowed disabled:opacity-50
+           focus-visible:outline-none;
+    min-height: 40px;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--primary-hover);
+    box-shadow: 0 4px 12px -2px rgba(26, 158, 172, 0.40);
+  }
+  .btn-primary:active { transform: scale(0.98); }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-full
+           bg-transparent px-5 py-2.5 text-sm
+           font-semibold text-primary transition-all duration-150
+           disabled:cursor-not-allowed disabled:opacity-50
+           focus-visible:outline-none;
+    border: 1px solid hsl(var(--primary) / 0.3);
+    min-height: 40px;
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: hsl(var(--primary) / 0.08);
+  }
+  .btn-ghost:active { transform: scale(0.98); }
+
+  /* ── Section utilities ── */
+  .section-container {
+    @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8;
   }
 
-  [data-admin-portal] thead {
-    @apply bg-muted/60;
+  .section-title {
+    @apply text-2xl font-bold tracking-tight text-foreground sm:text-3xl;
   }
 
-  [data-admin-portal] th {
-    @apply h-11 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-muted-foreground;
+  .section-subtitle {
+    @apply mt-2 text-sm text-muted-foreground sm:text-base;
   }
 
-  [data-admin-portal] td {
-    @apply align-middle;
+  /* ── Landing page section spacings — reduced from py-24 ── */
+  .landing-section {
+    @apply py-14 sm:py-16;
   }
 
-  [data-admin-portal] tbody tr {
-    @apply transition-colors hover:bg-muted/40;
+  .landing-section-alt {
+    @apply py-14 sm:py-16;
+    background: var(--surface-subtle);
   }
 
-  [data-admin-portal] .rounded-md.border:has(table) {
-    @apply rounded-xl shadow-sm;
+  /* ── Badge variants ── */
+  .badge-status-pending    { @apply inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700; }
+  .badge-status-confirmed  { @apply inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700; }
+  .badge-status-completed  { @apply inline-flex items-center rounded-full border border-green-200 bg-green-50 px-2.5 py-0.5 text-xs font-medium text-green-700; }
+  .badge-status-cancelled  { @apply inline-flex items-center rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700; }
+  .badge-status-overdue    { @apply inline-flex items-center rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 text-xs font-medium text-orange-700; }
+
+  /* ── Skeleton loading ── */
+  .skeleton {
+    @apply rounded-lg bg-muted/70 animate-pulse;
+  }
+
+  /* ── Navbar scroll state ── */
+  .navbar-scrolled {
+    @apply border-b border-border/60 bg-white/95;
+    backdrop-filter: blur(12px);
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* ── Sidebar nav item ── */
+  .sidebar-item {
+    @apply flex min-h-10 items-center justify-between gap-3 rounded-lg px-3 py-2
+           text-sm font-medium text-muted-foreground transition-all duration-150;
+  }
+  .sidebar-item:hover {
+    background: hsl(var(--muted) / 0.6);
+    color: hsl(var(--foreground));
+  }
+  .sidebar-item-active {
+    @apply border-l-2 border-primary pl-[10px] text-primary font-semibold;
+    background: hsl(var(--primary) / 0.08);
+  }
+
+  /* ── Dashboard hero banner ── */
+  .dash-hero {
+    @apply overflow-hidden rounded-xl border-0;
+    background: linear-gradient(135deg, hsl(190 60% 36% / 0.1) 0%, hsl(200 40% 98%) 60%, hsl(170 45% 44% / 0.08) 100%);
+    box-shadow: var(--shadow-card);
+  }
+
+  /* ── Animate utilities ── */
+  .animate-fade-in-up   { animation: var(--animate-fade-in-up); }
+  .animate-fade-in      { animation: var(--animate-fade-in); }
+  .animate-slide-in-left { animation: var(--animate-slide-in-left); }
+
+  /* ── Stagger delays ── */
+  .delay-100 { animation-delay: 100ms; }
+  .delay-200 { animation-delay: 200ms; }
+  .delay-300 { animation-delay: 300ms; }
+  .delay-400 { animation-delay: 400ms; }
+
+  /* ── Trust / stat bar ── */
+  .stat-bar-item {
+    @apply flex flex-col items-center gap-0.5 text-center;
+  }
+  .stat-bar-value {
+    @apply text-2xl font-bold leading-none sm:text-3xl;
+  }
+  .stat-bar-label {
+    @apply text-xs text-white/70 sm:text-sm;
+  }
+
+  /* ── Service card (landing) ── */
+  .service-card {
+    @apply relative overflow-hidden rounded-xl border bg-card transition-all duration-200;
+    border-color: hsl(var(--border));
+    box-shadow: var(--shadow-sm);
+  }
+  .service-card:hover {
+    transform: translateY(-4px);
+    border-color: hsl(var(--primary) / 0.3);
+    box-shadow: var(--shadow-lg);
+  }
+
+  /* ── Doctor card (landing) ── */
+  .doctor-card {
+    @apply rounded-xl border bg-card p-6 text-center transition-all duration-200;
+    border-color: hsl(var(--border));
+    box-shadow: var(--shadow-sm);
+  }
+  .doctor-card:hover {
+    transform: translateY(-4px);
+    border-color: hsl(var(--primary) / 0.25);
+    box-shadow: var(--shadow-lg);
+  }
+
+  /* ── Feature card (why us) ── */
+  .feature-card {
+    @apply rounded-xl bg-card p-6 text-center transition-all duration-200;
+    box-shadow: var(--shadow-sm);
+  }
+  .feature-card:hover {
+    transform: translateY(-4px);
+    box-shadow: var(--shadow-md);
+  }
+
+  /* ── Testimonial card ── */
+  .testimonial-card {
+    @apply rounded-xl border border-border bg-card p-5;
+    box-shadow: var(--shadow-sm);
   }
 }

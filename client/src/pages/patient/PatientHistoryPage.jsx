@@ -43,8 +43,30 @@ export default function PatientHistoryPage() {
 
   if (loading) {
     return (
-      <div className="flex h-[50vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="space-y-6">
+        <div className="page-heading">
+          <div className="space-y-2"><div className="skeleton h-4 w-24" /><div className="skeleton h-8 w-52" /><div className="skeleton h-4 w-80" /></div>
+          <div className="skeleton h-9 w-36 rounded-full" />
+        </div>
+        <div className="relative space-y-4">
+          <div className="absolute bottom-0 left-5 top-0 hidden w-px bg-border sm:block" />
+          {[1,2,3].map(i => (
+            <div key={i} className="relative sm:pl-14">
+              <div className="absolute left-0 top-5 hidden h-10 w-10 rounded-full border bg-background sm:block"><div className="skeleton h-full w-full rounded-full" /></div>
+              <div className="soft-card overflow-hidden">
+                <div className="border-b bg-muted/30 p-4 space-y-2">
+                  <div className="skeleton h-5 w-24 rounded-full" />
+                  <div className="skeleton h-6 w-56" />
+                  <div className="skeleton h-4 w-40" />
+                </div>
+                <div className="grid gap-4 p-4 md:grid-cols-2">
+                  <div className="skeleton h-20 rounded-xl" />
+                  <div className="skeleton h-20 rounded-xl" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
