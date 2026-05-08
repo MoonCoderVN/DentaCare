@@ -7,15 +7,27 @@ import { createNotification } from "../notification/notification.service.js";
 import { sendEmail } from "../../utils/sendEmail.js";
 import { nextDateReminderTemplate } from "../../utils/emailTemplates.js";
 import { emitAppointmentChanged, emitToRole, emitToUser } from "../../realtime/socket.js";
+import { toDentalRecordPublicPath } from "../../config/uploadPaths.js";
 
 const BOOKING_URL = `${process.env.CLIENT_URL || "http://localhost:5173"}/patient/book`;
+
+const canAccessExamResult = async (req, examResult) => {
+    if (req.user.role === "admin") return true;
+    if (req.user.role === "patient") return String(examResult.patientId) === String(req.user.id);
+    if (req.user.role === "doctor") {
+        const appointment = await Appointment.findById(examResult.appointmentId).select("doctorId");
+        const doctorProfile = await Doctor.findOne({ userId: req.user.id }).select("_id");
+        return !!doctorProfile && String(appointment?.doctorId) === String(doctorProfile._id);
+    }
+    return false;
+};
 
 // ──────────────────────────────────────────────────────────────────
 // POST /exam-results — Tạo kết quả khám (doctor only)
 // ──────────────────────────────────────────────────────────────────
 export const createExamResult = async (req, res, next) => {
     try {
-        const { appointmentId, diagnosis, treatment, prescription, note, nextDate } = req.body;
+        const { appointmentId, diagnosis, treatment, treatmentPlan, prescription, note, notes, nextDate } = req.body;
 
         if (!appointmentId || !diagnosis || !treatment) {
             return res.status(400).json({
@@ -51,8 +63,10 @@ export const createExamResult = async (req, res, next) => {
             patientId: appointment.patientId,
             diagnosis,
             treatment,
+            treatmentPlan,
             prescription,
             note,
+            notes,
             nextDate: nextDate ? new Date(nextDate) : undefined,
         });
 
@@ -139,6 +153,9 @@ export const getByAppointment = async (req, res, next) => {
     try {
         const examResult = await ExamResult.findOne({ appointmentId: req.params.appointmentId });
         if (!examResult) return res.status(404).json({ success: false, message: "Chưa có kết quả khám" });
+        if (!(await canAccessExamResult(req, examResult))) {
+            return res.status(403).json({ success: false, message: "Bạn không có quyền xem hồ sơ này" });
+        }
         return apiResponse(res, 200, "Examination result retrieved", examResult);
     } catch (error) {
         next(error);
@@ -150,8 +167,26 @@ export const getByAppointment = async (req, res, next) => {
 // ──────────────────────────────────────────────────────────────────
 export const updateExamResult = async (req, res, next) => {
     try {
-        const examResult = await ExamResult.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        const allowed = ["diagnosis", "treatment", "treatmentPlan", "prescription", "note", "notes", "nextDate"];
+        const update = {};
+        allowed.forEach((field) => {
+            if (req.body[field] !== undefined) update[field] = req.body[field];
+        });
+        const currentExamResult = await ExamResult.findById(req.params.id);
+        if (!currentExamResult) return res.status(404).json({ success: false, message: "Không tìm thấy kết quả khám" });
+        if (!(await canAccessExamResult(req, currentExamResult))) {
+            return res.status(403).json({ success: false, message: "Bạn không có quyền cập nhật hồ sơ này" });
+        }
+        const examResult = await ExamResult.findByIdAndUpdate(req.params.id, update, { new: true });
         if (!examResult) return res.status(404).json({ success: false, message: "Không tìm thấy kết quả khám" });
+        let updatedAppointment = null;
+        if (update.diagnosis !== undefined && examResult.appointmentId) {
+            updatedAppointment = await Appointment.findByIdAndUpdate(
+                examResult.appointmentId,
+                { $set: { diagnosis: update.diagnosis } },
+                { new: true }
+            );
+        }
         emitToRole("admin", "exam-result:changed", {
             action: "updated",
             examResultId: examResult._id?.toString(),
@@ -161,7 +196,42 @@ export const updateExamResult = async (req, res, next) => {
             action: "updated",
             examResultId: examResult._id?.toString(),
         });
+        if (updatedAppointment) {
+            await emitAppointmentChanged(updatedAppointment, "exam-result-updated");
+        }
         return apiResponse(res, 200, "Examination result updated", examResult);
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const uploadExamAttachment = async (req, res, next) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({ success: false, message: "Vui lòng chọn file" });
+        }
+
+        const examResult = await ExamResult.findById(req.params.id);
+        if (!examResult) {
+            return res.status(404).json({ success: false, message: "Không tìm thấy kết quả khám" });
+        }
+        if (!(await canAccessExamResult(req, examResult))) {
+            return res.status(403).json({ success: false, message: "Bạn không có quyền cập nhật hồ sơ này" });
+        }
+
+        const type = req.body.type || (req.file.mimetype === "application/pdf" ? "document" : "image");
+        examResult.attachments.push({
+            fileName: req.file.filename,
+            originalName: req.file.originalname,
+            fileUrl: toDentalRecordPublicPath(req.file.filename),
+            mimeType: req.file.mimetype,
+            fileSize: req.file.size,
+            type,
+            uploadedBy: req.user.id,
+        });
+        await examResult.save();
+
+        return apiResponse(res, 201, "Đã upload tệp hồ sơ nha khoa", examResult);
     } catch (error) {
         next(error);
     }
@@ -232,9 +302,21 @@ export const getByPatient = async (req, res, next) => {
         if (!patientId) {
             return res.status(400).json({ success: false, message: "Thiếu patientId" });
         }
+        if (req.user.role === "patient" && String(patientId) !== String(req.user.id)) {
+            return res.status(403).json({ success: false, message: "Bạn không có quyền xem hồ sơ của bệnh nhân khác" });
+        }
 
-        // Lấy tất cả appointments của patient
-        const appointments = await Appointment.find({ patientId }).select("_id");
+        const appointmentFilter = { patientId };
+        if (req.user.role === "doctor") {
+            const doctorProfile = await Doctor.findOne({ userId: req.user.id }).select("_id");
+            if (!doctorProfile) {
+                return apiResponse(res, 200, "Lấy kết quả thành công", []);
+            }
+            appointmentFilter.doctorId = doctorProfile._id;
+        }
+
+        // Lấy appointments của patient trong phạm vi quyền hiện tại
+        const appointments = await Appointment.find(appointmentFilter).select("_id");
         const appointmentIds = appointments.map(a => a._id);
 
         if (appointmentIds.length === 0) {
@@ -263,9 +345,11 @@ export const getByPatient = async (req, res, next) => {
                 _id: r._id,
                 diagnosis: r.diagnosis,
                 treatment: r.treatment,
+                treatmentPlan: r.treatmentPlan,
                 prescription: r.prescription,
-                note: r.note,
+                note: r.note || r.notes,
                 nextDate: r.nextDate || null,
+                attachments: r.attachments || [],
                 date: apptDate
                     ? new Date(apptDate).toLocaleDateString("vi-VN")
                     : "—",

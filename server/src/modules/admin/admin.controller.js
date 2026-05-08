@@ -5,6 +5,7 @@ import Doctor from "../doctor/doctor.model.js";
 import Patient from "../patient/patient.model.js";
 import apiResponse from "../../utils/apiResponse.js";
 import { emitPublic, emitToRole, emitToUser } from "../../realtime/socket.js";
+import { createSimplePdf } from "../../utils/simplePdf.js";
 
 const emitAdminUserChanged = (action, user) => {
     const userId = user?._id || user?.id;
@@ -369,6 +370,50 @@ export const getReports = async (req, res, next) => {
             topDoctors,
             topServices,
         });
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const exportReportsPdf = async (req, res, next) => {
+    try {
+        const originalJson = res.json.bind(res);
+        let reportPayload = null;
+        res.json = (payload) => {
+            reportPayload = payload?.data || payload;
+            return res;
+        };
+        await getReports(req, res, next);
+        res.json = originalJson;
+        if (!reportPayload) return;
+
+        const summary = reportPayload.operationalSummary || {};
+        const lines = [
+            `Generated: ${new Date().toISOString()}`,
+            `Report type: ${reportPayload.type || ""}`,
+            `Year: ${reportPayload.year || ""}`,
+            `Month: ${reportPayload.month || ""}`,
+            "",
+            `Revenue summary: ${summary.estimatedRevenue || 0} VND`,
+            `Total appointments: ${summary.totalAppointments || 0}`,
+            `Completed appointments: ${summary.completedAppointments || 0}`,
+            `Cancelled appointments: ${summary.cancelledAppointments || 0}`,
+            `Cancellation rate: ${summary.cancellationRate || 0}%`,
+            "",
+            "Appointments by status:",
+            ...(reportPayload.appointmentsByStatus || []).map((item) => `- ${item.status}: ${item.count}`),
+            "",
+            "Top doctors:",
+            ...(reportPayload.topDoctors || []).map((item) => `- ${item.name}: ${item.count}`),
+            "",
+            "Top services:",
+            ...(reportPayload.topServices || []).map((item) => `- ${item.name}: ${item.count}`),
+        ].slice(0, 45);
+
+        const pdf = createSimplePdf("DentaCare Admin Report", lines);
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", `attachment; filename="dentacare-report-${Date.now()}.pdf"`);
+        return res.send(pdf);
     } catch (error) {
         next(error);
     }

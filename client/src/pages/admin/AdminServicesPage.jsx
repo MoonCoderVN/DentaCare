@@ -20,10 +20,19 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
-import { Pencil, Plus, Search, Trash2, Upload, Wrench, Activity, Clock, DollarSign } from "lucide-react";
-import { AdminPageHeader, AdminStatCard, AdminToolbar, AdminSearchBox, AdminEmptyState, AdminLoadingState } from "@/components/admin/AdminUI";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Activity, Clock, DollarSign, Pencil, Plus, Trash2, Upload, Wrench } from "lucide-react";
+import { AdminEmptyState, AdminLoadingState, AdminPageHeader, AdminSearchBox, AdminToolbar } from "@/components/admin/AdminUI";
 import axiosInstance from "@/services/axiosInstance";
 import { toast } from "sonner";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
@@ -36,6 +45,12 @@ const emptyForm = {
   duration: 30,
   category: "",
 };
+
+const statusOptions = [
+  { value: "all", label: "Tất cả" },
+  { value: "active", label: "Đang hoạt động" },
+  { value: "inactive", label: "Tạm ngưng" },
+];
 
 const formatPrice = (price) =>
   new Intl.NumberFormat("vi-VN", {
@@ -65,14 +80,11 @@ const getServiceImageUrl = (path, cacheKey) => {
   return getUploadUrl(imagePath, cacheKey);
 };
 
-const ServiceThumbnail = ({ service, size = "table" }) => {
+function ServiceThumbnail({ service, size = "table" }) {
   const imagePath = normalizeImagePath(service?.image);
   const [imageFailed, setImageFailed] = useState(false);
   const imageUrl = imageFailed ? "" : getServiceImageUrl(imagePath, service?.updatedAt);
-  const classes =
-    size === "form"
-      ? "h-32 w-full rounded-xl"
-      : "h-12 w-12 rounded-lg";
+  const classes = size === "form" ? "h-32 w-full rounded-xl" : "h-12 w-12 rounded-lg";
 
   useEffect(() => {
     setImageFailed(false);
@@ -94,13 +106,85 @@ const ServiceThumbnail = ({ service, size = "table" }) => {
       <Wrench className={size === "form" ? "h-8 w-8" : "h-5 w-5"} />
     </div>
   );
-};
+}
+
+function ServiceDescription({ children }) {
+  const text = children || "Chưa có mô tả";
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <p className="line-clamp-2 max-w-[420px] whitespace-normal text-sm leading-5 text-muted-foreground">
+          {text}
+        </p>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-sm whitespace-normal leading-5" side="top" sideOffset={6}>
+        {text}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function ServiceStatusSwitch({ service, disabled, onToggle }) {
+  return (
+    <div className="flex items-center gap-3">
+      <Switch
+        checked={!!service.isActive}
+        disabled={disabled}
+        onCheckedChange={(checked) => onToggle(service, checked)}
+        aria-label={service.isActive ? "Tạm ngưng dịch vụ" : "Kích hoạt dịch vụ"}
+      />
+      <span className={`text-sm font-medium ${service.isActive ? "text-green-700" : "text-orange-700"}`}>
+        {service.isActive ? "Hoạt động" : "Tạm ngưng"}
+      </span>
+    </div>
+  );
+}
+
+function ServiceStatCard({ title, value, description, icon: Icon, color, tone, barClass, progress, active, onClick }) {
+  return (
+    <Card
+      role="button"
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onClick?.();
+        }
+      }}
+      className={`stat-card cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-md ${active ? "ring-2 ring-primary/30" : ""}`}
+    >
+      <CardContent className="p-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-muted-foreground">{title}</p>
+            <div className={`mt-2 text-2xl font-bold ${color}`}>{value}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+          </div>
+          <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${tone}`}>
+            <Icon className={`h-5 w-5 ${color}`} />
+          </div>
+        </div>
+        <div className="mt-4 h-2 overflow-hidden rounded-full bg-muted">
+          <div
+            className={`h-full rounded-full transition-all ${barClass}`}
+            style={{ width: `${Math.min(100, Math.max(0, progress))}%` }}
+          />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 
 export default function AdminServicesPage() {
   const refreshKey = useRealtimeRefresh(["service:changed"]);
   const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [updatingStatusId, setUpdatingStatusId] = useState(null);
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [selectedService, setSelectedService] = useState(null);
@@ -139,6 +223,11 @@ export default function AdminServicesPage() {
     setFormData(emptyForm);
     setSelectedService(null);
     setImageFile(null);
+  };
+
+  const openAddDialog = () => {
+    resetForm();
+    setShowAddDialog(true);
   };
 
   const handleImageChange = (event) => {
@@ -205,14 +294,26 @@ export default function AdminServicesPage() {
     }
   };
 
-  const toggleServiceStatus = async (service) => {
+  const handleStatusChange = async (service, nextActive = !service.isActive) => {
+    if (updatingStatusId) return;
+    const previousServices = services;
+    setUpdatingStatusId(service._id);
+    setServices((current) =>
+      current.map((item) =>
+        item._id === service._id ? { ...item, isActive: nextActive } : item
+      )
+    );
+
     try {
-      await axiosInstance.put(`/services/${service._id}`, { isActive: !service.isActive });
-      toast.success(`Đã ${service.isActive ? "tắt" : "bật"} dịch vụ`);
-      fetchServices();
+      await axiosInstance.put(`/services/${service._id}`, { isActive: nextActive });
+      toast.success(`Đã ${nextActive ? "bật" : "tắt"} dịch vụ`);
+      await fetchServices();
     } catch (error) {
       console.error("Error toggling status:", error);
+      setServices(previousServices);
       toast.error("Lỗi khi cập nhật trạng thái");
+    } finally {
+      setUpdatingStatusId(null);
     }
   };
 
@@ -229,16 +330,37 @@ export default function AdminServicesPage() {
     setShowEditDialog(true);
   };
 
-  const filteredServices = useMemo(() => {
-    const term = searchTerm.toLowerCase();
-    return services.filter((service) =>
-      (service.name || "").toLowerCase().includes(term) ||
-      (service.category || "").toLowerCase().includes(term)
-    );
-  }, [searchTerm, services]);
+  const categories = useMemo(() => {
+    return [...new Set(services.map((service) => service.category).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, "vi"));
+  }, [services]);
 
   const activeServices = services.filter((service) => service.isActive).length;
   const inactiveServices = services.length - activeServices;
+
+  const filteredServices = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    return services.filter((service) => {
+      const matchesSearch =
+        !term ||
+        (service.name || "").toLowerCase().includes(term) ||
+        (service.category || "").toLowerCase().includes(term) ||
+        (service.description || "").toLowerCase().includes(term);
+      const matchesCategory = categoryFilter === "all" || service.category === categoryFilter;
+      const matchesStatus =
+        statusFilter === "all" ||
+        (statusFilter === "active" && service.isActive) ||
+        (statusFilter === "inactive" && !service.isActive);
+
+      return matchesSearch && matchesCategory && matchesStatus;
+    });
+  }, [categoryFilter, searchTerm, services, statusFilter]);
+
+  const statusCounts = {
+    all: services.length,
+    active: activeServices,
+    inactive: inactiveServices,
+  };
 
   const renderForm = (mode) => {
     const currentImage = imagePreview || normalizeImagePath(selectedService?.image);
@@ -337,34 +459,50 @@ export default function AdminServicesPage() {
         title="Dịch vụ"
         description="Quản lý dịch vụ nha khoa, ảnh hiển thị, giá và trạng thái hoạt động."
         action={(
-        <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
-          <DialogTrigger asChild>
-            <Button onClick={resetForm}>
-              <Plus className="mr-2 h-4 w-4" />
-              Thêm dịch vụ
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-[560px]">
-            <DialogHeader>
-              <DialogTitle>Thêm dịch vụ mới</DialogTitle>
-              <DialogDescription>Nhập thông tin dịch vụ nha khoa mới</DialogDescription>
-            </DialogHeader>
-            {renderForm("add")}
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setShowAddDialog(false)}>
-                Hủy
-              </Button>
-            <Button onClick={handleAddService}>Thêm dịch vụ</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          <Button onClick={openAddDialog}>
+            <Plus className="mr-2 h-4 w-4" />
+            Thêm dịch vụ
+          </Button>
         )}
       />
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <AdminStatCard title="Tổng dịch vụ" value={services.length} description="trong danh mục" icon={Wrench} color="text-primary" tone="bg-primary/10" />
-        <AdminStatCard title="Đang hoạt động" value={activeServices} description="hiển thị cho bệnh nhân" icon={Activity} color="text-green-600" tone="bg-green-50" />
-        <AdminStatCard title="Tạm ngưng" value={inactiveServices} description="không nhận đặt lịch" icon={Clock} color="text-orange-600" tone="bg-orange-50" />
+        <ServiceStatCard
+          title="Tổng dịch vụ"
+          value={services.length}
+          description="trong danh mục"
+          icon={Wrench}
+          color="text-primary"
+          tone="bg-primary/10"
+          barClass="bg-primary"
+          progress={100}
+          active={statusFilter === "all"}
+          onClick={() => setStatusFilter("all")}
+        />
+        <ServiceStatCard
+          title="Đang hoạt động"
+          value={activeServices}
+          description={`${services.length ? Math.round((activeServices / services.length) * 100) : 0}% hiển thị`}
+          icon={Activity}
+          color="text-green-600"
+          tone="bg-green-50"
+          barClass="bg-green-500"
+          progress={services.length ? (activeServices / services.length) * 100 : 0}
+          active={statusFilter === "active"}
+          onClick={() => setStatusFilter("active")}
+        />
+        <ServiceStatCard
+          title="Tạm ngưng"
+          value={inactiveServices}
+          description={`${services.length ? Math.round((inactiveServices / services.length) * 100) : 0}% không nhận lịch`}
+          icon={Clock}
+          color="text-orange-600"
+          tone="bg-orange-50"
+          barClass="bg-orange-500"
+          progress={services.length ? (inactiveServices / services.length) * 100 : 0}
+          active={statusFilter === "inactive"}
+          onClick={() => setStatusFilter("inactive")}
+        />
       </div>
 
       <Card className="soft-card">
@@ -376,21 +514,47 @@ export default function AdminServicesPage() {
           <CardDescription>Tổng cộng {filteredServices.length} dịch vụ</CardDescription>
         </CardHeader>
         <CardContent>
-          <AdminToolbar className="mb-7">
+          <AdminToolbar className="mb-4" contentClassName="lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(220px,3fr)]">
             <AdminSearchBox
-              placeholder="Tìm kiếm dịch vụ..."
+              placeholder="Tìm kiếm theo tên, mô tả, danh mục..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
+            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Tất cả danh mục" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Tất cả danh mục</SelectItem>
+                {categories.map((category) => (
+                  <SelectItem key={category} value={category}>
+                    {category}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </AdminToolbar>
+
+          <Tabs value={statusFilter} onValueChange={setStatusFilter} className="mb-5">
+            <TabsList className="grid w-full grid-cols-3 sm:w-auto">
+              {statusOptions.map((option) => (
+                <TabsTrigger key={option.value} value={option.value} className="gap-2">
+                  {option.label}
+                  <span className="rounded-full bg-background px-1.5 py-0.5 text-xs font-semibold text-muted-foreground">
+                    {statusCounts[option.value]}
+                  </span>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
 
           <div className="hidden overflow-hidden rounded-xl border bg-card shadow-sm md:block">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Dịch vụ</TableHead>
+                  <TableHead className="w-[48%]">Dịch vụ</TableHead>
                   <TableHead>Danh mục</TableHead>
-                  <TableHead>Giá</TableHead>
+                  <TableHead className="text-right">Giá</TableHead>
                   <TableHead>Thời gian</TableHead>
                   <TableHead>Trạng thái</TableHead>
                   <TableHead className="text-right">Thao tác</TableHead>
@@ -399,38 +563,45 @@ export default function AdminServicesPage() {
               <TableBody>
                 {filteredServices.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
-                      Không tìm thấy dịch vụ nào
+                    <TableCell colSpan={6} className="p-0">
+                      <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
+                        <Wrench className="mb-4 h-12 w-12 text-muted-foreground" />
+                        <p className="text-lg font-medium">Không tìm thấy dịch vụ nào</p>
+                        <p className="mt-1 max-w-md text-sm text-muted-foreground">
+                          Thử đổi từ khóa, bộ lọc hoặc thêm dịch vụ mới cho danh mục này.
+                        </p>
+                        <Button className="mt-4" onClick={openAddDialog}>
+                          <Plus className="mr-2 h-4 w-4" />
+                          Thêm dịch vụ mới
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ) : (
                   filteredServices.map((service) => (
-                    <TableRow key={service._id}>
-                      <TableCell>
+                    <TableRow key={service._id} className="hover:bg-slate-50/80">
+                      <TableCell className="whitespace-normal">
                         <div className="flex items-center gap-3">
                           <ServiceThumbnail service={service} />
-                          <div>
+                          <div className="min-w-0">
                             <p className="font-medium">{service.name}</p>
-                            <p className="line-clamp-1 text-sm text-muted-foreground">
-                              {service.description}
-                            </p>
+                            <ServiceDescription>{service.description}</ServiceDescription>
                           </div>
                         </div>
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline">{service.category || "Khác"}</Badge>
                       </TableCell>
-                      <TableCell className="font-medium text-primary">
+                      <TableCell className="text-right font-bold text-primary">
                         {formatPrice(service.price)}
                       </TableCell>
                       <TableCell>{service.duration || 30} phút</TableCell>
                       <TableCell>
-                        <span
-                          className={`cursor-pointer ${service.isActive ? 'badge-status-completed' : 'badge-status-cancelled'}`}
-                          onClick={() => toggleServiceStatus(service)}
-                        >
-                          {service.isActive ? "Hoạt động" : "Tạm ngưng"}
-                        </span>
+                        <ServiceStatusSwitch
+                          service={service}
+                          disabled={updatingStatusId === service._id}
+                          onToggle={handleStatusChange}
+                        />
                       </TableCell>
                       <TableCell>
                         <div className="flex justify-end gap-2">
@@ -453,34 +624,61 @@ export default function AdminServicesPage() {
               </TableBody>
             </Table>
           </div>
+
           <div className="grid gap-3 md:hidden">
             {filteredServices.length === 0 ? (
-              <AdminEmptyState icon={Wrench} title="Không tìm thấy dịch vụ nào" />
+              <AdminEmptyState
+                icon={Wrench}
+                title="Không tìm thấy dịch vụ nào"
+                description="Thử đổi từ khóa, bộ lọc hoặc thêm dịch vụ mới."
+                action={(
+                  <Button onClick={openAddDialog}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Thêm dịch vụ mới
+                  </Button>
+                )}
+              />
             ) : filteredServices.map((service) => (
-              <div key={service._id} className="admin-list-card">
+              <div key={service._id} className="admin-list-card transition-colors hover:bg-slate-50/80">
                 <div className="flex gap-3">
                   <ServiceThumbnail service={service} />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
                         <p className="font-semibold">{service.name}</p>
-                        <p className="line-clamp-2 text-sm text-muted-foreground">{service.description}</p>
+                        <ServiceDescription>{service.description}</ServiceDescription>
                       </div>
-                      <span
-                        className={`cursor-pointer ${service.isActive ? 'badge-status-completed' : 'badge-status-cancelled'}`}
-                        onClick={() => toggleServiceStatus(service)}
-                      >
-                        {service.isActive ? "Hoạt động" : "Tạm ngưng"}
-                      </span>
+                      <ServiceStatusSwitch
+                        service={service}
+                        disabled={updatingStatusId === service._id}
+                        onToggle={handleStatusChange}
+                      />
                     </div>
                     <div className="mt-3 flex flex-wrap gap-2 text-sm">
                       <Badge variant="outline">{service.category || "Khác"}</Badge>
-                      <span className="flex items-center gap-1 font-medium text-primary"><DollarSign className="h-3.5 w-3.5" />{formatPrice(service.price)}</span>
-                      <span className="flex items-center gap-1 text-muted-foreground"><Clock className="h-3.5 w-3.5" />{service.duration || 30} phút</span>
+                      <span className="flex items-center gap-1 font-bold text-primary">
+                        <DollarSign className="h-3.5 w-3.5" />
+                        {formatPrice(service.price)}
+                      </span>
+                      <span className="flex items-center gap-1 text-muted-foreground">
+                        <Clock className="h-3.5 w-3.5" />
+                        {service.duration || 30} phút
+                      </span>
                     </div>
                     <div className="mt-3 flex justify-end gap-2">
-                      <Button variant="outline" size="sm" onClick={() => openEditDialog(service)}><Pencil className="mr-1 h-3.5 w-3.5" />Sửa</Button>
-                      <Button variant="outline" size="sm" className="text-red-600" onClick={() => handleDeleteService(service._id)}><Trash2 className="mr-1 h-3.5 w-3.5" />Xóa</Button>
+                      <Button variant="outline" size="sm" onClick={() => openEditDialog(service)}>
+                        <Pencil className="mr-1 h-3.5 w-3.5" />
+                        Sửa
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="text-red-600"
+                        onClick={() => handleDeleteService(service._id)}
+                      >
+                        <Trash2 className="mr-1 h-3.5 w-3.5" />
+                        Xóa
+                      </Button>
                     </div>
                   </div>
                 </div>
@@ -489,6 +687,22 @@ export default function AdminServicesPage() {
           </div>
         </CardContent>
       </Card>
+
+      <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
+        <DialogContent className="sm:max-w-[560px]">
+          <DialogHeader>
+            <DialogTitle>Thêm dịch vụ mới</DialogTitle>
+            <DialogDescription>Nhập thông tin dịch vụ nha khoa mới</DialogDescription>
+          </DialogHeader>
+          {renderForm("add")}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowAddDialog(false)}>
+              Hủy
+            </Button>
+            <Button onClick={handleAddService}>Thêm dịch vụ</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
         <DialogContent className="sm:max-w-[560px]">

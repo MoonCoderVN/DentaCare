@@ -77,6 +77,7 @@ export default function AdminReportsPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const formatCurrency = (value) =>
     new Intl.NumberFormat("vi-VN", {
@@ -197,6 +198,27 @@ export default function AdminReportsPage() {
     URL.revokeObjectURL(url);
   };
 
+  const handleExportPdf = async () => {
+    setExportingPdf(true);
+    try {
+      const res = await axiosInstance.get(
+        `/admin/reports/export.pdf?type=${reportType}&year=${year}&month=${month}&period=${period}`,
+        { responseType: "blob" }
+      );
+      const url = URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `bao-cao-${year}-${month}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("PDF export failed:", err);
+      toast.error("Xuat PDF that bai");
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
   if (loading) {
     return <AdminLoadingState label="Đang tải dữ liệu báo cáo..." />;
   }
@@ -279,6 +301,10 @@ export default function AdminReportsPage() {
           <Button variant="outline" onClick={handleExport}>
             <Download className="mr-2 h-4 w-4" />
             Xuất CSV
+          </Button>
+          <Button onClick={handleExportPdf} disabled={exportingPdf}>
+            {exportingPdf ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            Xuat PDF
           </Button>
         </div>
         )}

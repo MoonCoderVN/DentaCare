@@ -2,7 +2,7 @@ import express from "express";
 import multer from "multer";
 import path from "path";
 import { getKnowledge, createKnowledge, updateKnowledge, deleteKnowledge, testKnowledgeQuery } from "./knowledge.controller.js";
-import { uploadDocument, getDocuments, deleteDocument } from "./documentUpload.controller.js";
+import { uploadDocument, getDocuments, deleteDocument, reindexDocument } from "./documentUpload.controller.js";
 import { protect } from "../../middlewares/authMiddleware.js";
 import { authorize } from "../../middlewares/roleMiddleware.js";
 
@@ -48,6 +48,7 @@ router.use(authorize("admin"));
 // Document upload for RAG — đặt TRƯỚC /:id để tránh route conflict
 router.get("/documents", getDocuments);
 router.post("/documents/upload", upload.single("file"), uploadDocument);
+router.post("/documents/:id/reindex", reindexDocument);
 router.delete("/documents/:id", deleteDocument);
 
 // Knowledge CRUD (manual entries)

@@ -10,8 +10,9 @@ import {
     deletePatient,
     createPatient,
     createDoctor,
+    exportReportsPdf,
 } from "./admin.controller.js";
-import { getSettings, updateSettings } from "./settings.controller.js";
+import { getSettings, getSystemLogs, updateSettings } from "./settings.controller.js";
 import { protect } from "../../middlewares/authMiddleware.js";
 import { authorize } from "../../middlewares/roleMiddleware.js";
 
@@ -22,6 +23,7 @@ router.use(authorize("admin"));
 
 router.get("/stats", getStats);
 router.get("/reports", getReports);
+router.get("/reports/export.pdf", exportReportsPdf);
 router.get("/users", getAllUsers);
 router.patch("/users/:id/toggle", toggleUserStatus);
 router.post("/create-doctor", createDoctor);
@@ -32,6 +34,7 @@ router.put("/patients/:id", updatePatient);
 router.delete("/patients/:id", deletePatient);
 router.get("/settings", getSettings);
 router.put("/settings", updateSettings);
+router.get("/system-logs", getSystemLogs);
 
 export default router;
 

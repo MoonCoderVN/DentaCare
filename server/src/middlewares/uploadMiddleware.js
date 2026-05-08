@@ -1,6 +1,6 @@
 import multer from "multer";
 import path from "path";
-import { AVATARS_DIR, SERVICES_DIR, ensureUploadDirs } from "../config/uploadPaths.js";
+import { AVATARS_DIR, DENTAL_RECORDS_DIR, SERVICES_DIR, ensureUploadDirs } from "../config/uploadPaths.js";
 
 ensureUploadDirs();
 
@@ -27,6 +27,17 @@ const fileFilter = (_req, file, cb) => {
     }
 };
 
+const dentalRecordFileFilter = (_req, file, cb) => {
+    const allowedExt = /jpeg|jpg|png|gif|webp|pdf/;
+    const extOk = allowedExt.test(path.extname(file.originalname).toLowerCase());
+    const mimeOk = /^image\/(jpeg|jpg|png|gif|webp)$/.test(file.mimetype) || file.mimetype === "application/pdf";
+    if (extOk && mimeOk) {
+        cb(null, true);
+    } else {
+        cb(new Error("Chi chap nhan file anh hoac PDF cho ho so nha khoa"), false);
+    }
+};
+
 const createImageUpload = (storage) => multer({
     storage,
     fileFilter,
@@ -42,5 +53,14 @@ export const serviceImageUpload = createImageUpload(createStorage({
     destinationDir: SERVICES_DIR,
     filenamePrefix: "service",
 }));
+
+export const dentalRecordUpload = multer({
+    storage: createStorage({
+        destinationDir: DENTAL_RECORDS_DIR,
+        filenamePrefix: "record",
+    }),
+    fileFilter: dentalRecordFileFilter,
+    limits: { fileSize: 10 * 1024 * 1024 },
+});
 
 export default upload;

@@ -179,8 +179,9 @@ const AdminOverview = () => {
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
                 {statCards.map((stat) => (
                     <Card key={stat.title} className="stat-card overflow-hidden">
-                        {/* colored top accent bar */}
-                        <div className={`h-1 w-full ${stat.bgColor.replace("bg-","bg-").replace("-50","-400")}`} />
+                        {stat.title !== "Bệnh nhân" && (
+                            <div className={`h-1 w-full ${stat.bgColor.replace("bg-","bg-").replace("-50","-400")}`} />
+                        )}
                         <CardHeader className="flex flex-row items-center justify-between pb-2 pt-4">
                             <CardTitle className="text-sm font-medium text-muted-foreground">
                                 {stat.title}

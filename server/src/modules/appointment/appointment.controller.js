@@ -268,7 +268,7 @@ export const getMyAppointments = async (req, res, next) => {
             .populate("patientId", "fullName phone email avatar")
             .populate({ path: "doctorId", populate: { path: "userId", select: "fullName email phone avatar" } })
             .populate("serviceId", "name price duration")
-            .sort({ appointmentDate: -1, date: -1 });
+            .sort({ appointmentDate: -1, date: -1, createdAt: -1 });
 
         return apiResponse(res, 200, "Lấy danh sách lịch hẹn thành công", appointments);
     } catch (error) {
@@ -591,7 +591,7 @@ export const getAllAppointments = async (req, res, next) => {
             .populate("patientId", "fullName phone email")
             .populate({ path: "doctorId", populate: { path: "userId", select: "fullName specialization" } })
             .populate("serviceId", "name price")
-            .sort({ appointmentDate: -1, date: -1 });
+            .sort({ appointmentDate: -1, date: -1, createdAt: -1 });
 
         return apiResponse(res, 200, "Lấy danh sách lịch hẹn thành công", appointments);
     } catch (error) {

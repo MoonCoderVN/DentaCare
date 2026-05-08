@@ -2,10 +2,23 @@ import Knowledge from "./knowledge.model.js";
 import apiResponse from "../../utils/apiResponse.js";
 import { retrieveRagContext } from "../../rag/chain/ragChain.js";
 import {
-    deleteKnowledgeVectorsByIds,
-    getKnowledgeVectorId,
-    upsertKnowledgeVectors,
-} from "../../rag/retriever/chromaKnowledgeStore.js";
+    clearMongoKnowledgeVectorsByIds,
+    upsertMongoKnowledgeVectors,
+} from "../../rag/retriever/mongoRetriever.js";
+
+const normalizeKnowledgeItem = (item) => ({
+    _id: item._id,
+    title: typeof item.title === "string" ? item.title : "",
+    content: typeof item.content === "string" ? item.content : "",
+    category: typeof item.category === "string" ? item.category : "general",
+    keywords: Array.isArray(item.keywords)
+        ? item.keywords.filter((keyword) => typeof keyword === "string")
+        : [],
+    source: typeof item.source === "string" ? item.source : "manual",
+    isActive: item.isActive !== false,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+});
 
 // GET /knowledge - List all knowledge entries (admin)
 export const getKnowledge = async (req, res, next) => {
@@ -16,8 +29,8 @@ export const getKnowledge = async (req, res, next) => {
         if (source === "manual") filter.source = { $in: ["manual", "", null] };
         if (source === "file") filter.source = /^file:/;
 
-        const items = await Knowledge.find(filter).sort({ createdAt: -1 });
-        return apiResponse(res, 200, "Knowledge retrieved", items);
+        const items = await Knowledge.find(filter).sort({ createdAt: -1 }).lean();
+        return apiResponse(res, 200, "Knowledge retrieved", items.map(normalizeKnowledgeItem));
     } catch (error) {
         next(error);
     }
@@ -41,7 +54,7 @@ export const createKnowledge = async (req, res, next) => {
             keywords: Array.isArray(keywords) ? keywords : [],
         });
 
-        await upsertKnowledgeVectors(item);
+        await upsertMongoKnowledgeVectors(item);
         return apiResponse(res, 201, "Đã thêm mục kiến thức", item);
     } catch (error) {
         next(error);
@@ -62,9 +75,9 @@ export const updateKnowledge = async (req, res, next) => {
         }
 
         if (item.isActive === false) {
-            await deleteKnowledgeVectorsByIds([getKnowledgeVectorId(item._id)]);
+            await clearMongoKnowledgeVectorsByIds([item._id]);
         } else {
-            await upsertKnowledgeVectors(item);
+            await upsertMongoKnowledgeVectors(item);
         }
 
         return apiResponse(res, 200, "Đã cập nhật mục kiến thức", item);
@@ -81,7 +94,7 @@ export const deleteKnowledge = async (req, res, next) => {
             return res.status(404).json({ success: false, message: "Không tìm thấy mục kiến thức" });
         }
 
-        await deleteKnowledgeVectorsByIds([getKnowledgeVectorId(item._id)]);
+        await clearMongoKnowledgeVectorsByIds([item._id]);
         return apiResponse(res, 200, "Đã xóa mục kiến thức");
     } catch (error) {
         next(error);

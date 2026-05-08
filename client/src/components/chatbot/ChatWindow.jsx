@@ -8,13 +8,13 @@ import { cn } from "../../utils/cn";
 import { renderMarkdownText } from "../../utils/renderMarkdownText";
 
 const suggestedQuestions = [
-  "Làm thế nào để đặt lịch hẹn?",
-  "Giá dịch vụ nha khoa là bao nhiêu?",
-  "Giờ làm việc của phòng khám?",
+  "Lam the nao de dat lich hen?",
+  "Gia dich vu nha khoa la bao nhieu?",
+  "Bac si Cuong chieu thu 7 con lich khong?",
 ];
 
 const ChatWindow = () => {
-  const { messages, sendMessage, isLoading } = useChat();
+  const { messages, sendMessage, isLoading, uiState, streamStatusText } = useChat();
   const [input, setInput] = useState("");
   const scrollRef = useRef(null);
 
@@ -34,8 +34,8 @@ const ChatWindow = () => {
       <div className="p-4 border-b bg-primary/5 flex items-center gap-2">
         <Bot className="text-primary h-6 w-6" />
         <div>
-          <h3 className="font-bold">Trợ lý Nha khoa AI</h3>
-          <p className="text-xs text-slate-500">Tư vấn sức khỏe răng miệng 24/7</p>
+          <h3 className="font-bold">Tro ly Nha khoa AI</h3>
+          <p className="text-xs text-slate-500">Tu van va kiem tra lich 24/7</p>
         </div>
       </div>
 
@@ -43,7 +43,7 @@ const ChatWindow = () => {
         {messages.length === 0 && (
           <div className="text-center py-10">
             <Bot className="h-12 w-12 text-slate-300 mx-auto mb-4" />
-            <p className="text-slate-500 text-sm">Chào bạn! Tôi có thể giúp gì cho bạn về vấn đề răng miệng?</p>
+            <p className="text-slate-500 text-sm">Chao ban! Toi co the ho tro ban ve dich vu, lich hen va cham soc rang mieng.</p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               {suggestedQuestions.map((question) => (
                 <Button key={question} type="button" variant="outline" size="sm" onClick={() => sendMessage(question)}>
@@ -53,28 +53,51 @@ const ChatWindow = () => {
             </div>
           </div>
         )}
+
         {messages.map((msg, i) => (
-          <div key={i} className={cn("flex gap-3", msg.role === "user" ? "flex-row-reverse" : "flex-row")}>
-            <div className={cn("w-8 h-8 rounded-full flex items-center justify-center shrink-0", 
+          <div key={msg.id || i} className={cn("flex gap-3", msg.role === "user" ? "flex-row-reverse" : "flex-row")}>
+            <div className={cn("w-8 h-8 rounded-full flex items-center justify-center shrink-0",
               msg.role === "user" ? "bg-primary text-white" : "bg-white border text-slate-500")}>
               {msg.role === "user" ? <User size={16} /> : <Bot size={16} />}
             </div>
-            <div className={cn("max-w-[80%] p-3 rounded-2xl text-sm shadow-sm", 
+            <div className={cn("max-w-[80%] p-3 rounded-2xl text-sm shadow-sm",
               msg.role === "user" ? "bg-primary text-white rounded-tr-none" : "bg-white border rounded-tl-none")}>
-              <div className="break-words">{renderMarkdownText(msg.content)}</div>
+              <div className="break-words">
+                {msg.content ? renderMarkdownText(msg.content) : (
+                  <span className="text-slate-500">{streamStatusText?.[uiState] || "AI dang xu ly..."}</span>
+                )}
+              </div>
               {msg.role === "assistant" && msg.sources?.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-1.5 border-t pt-2">
                   {msg.sources.slice(0, 3).map((source, index) => (
                     <Badge key={`${source.knowledgeId || source.title || source.source}-${index}`} variant="secondary" className="text-[10px]">
-                      Nguồn: {source.title || source.source || source.category}
+                      Nguon: {source.title || source.source || source.category}
                     </Badge>
+                  ))}
+                </div>
+              )}
+              {msg.role === "assistant" && msg.quickReplies?.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2 border-t pt-2">
+                  {msg.quickReplies.slice(0, 3).map((reply, index) => (
+                    <Button
+                      key={`${reply.label}-${index}`}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 rounded-full px-3 text-xs"
+                      onClick={() => reply.url ? window.location.assign(reply.url) : sendMessage(reply.value || reply.label)}
+                      disabled={isLoading}
+                    >
+                      {reply.label}
+                    </Button>
                   ))}
                 </div>
               )}
             </div>
           </div>
         ))}
-        {isLoading && (
+
+        {isLoading && messages[messages.length - 1]?.role !== "assistant" && (
           <div className="flex gap-3">
             <div className="w-8 h-8 rounded-full bg-white border flex items-center justify-center">
               <Bot size={16} className="text-slate-500" />
@@ -82,7 +105,12 @@ const ChatWindow = () => {
             <div className="bg-white border p-3 rounded-2xl rounded-tl-none shadow-sm">
               <div className="flex items-center gap-2 text-xs text-slate-500">
                 <Loader2 className="h-4 w-4 animate-spin text-slate-400" />
-                <span>Đang tìm thông tin...</span>
+                <span>{streamStatusText?.[uiState] || "AI dang xu ly..."}</span>
+              </div>
+              <div className="mt-2 flex gap-1.5">
+                <span className="h-1.5 w-10 animate-pulse rounded-full bg-slate-200" />
+                <span className="h-1.5 w-7 animate-pulse rounded-full bg-slate-200" />
+                <span className="h-1.5 w-12 animate-pulse rounded-full bg-slate-200" />
               </div>
             </div>
           </div>
@@ -91,9 +119,9 @@ const ChatWindow = () => {
       </div>
 
       <form onSubmit={handleSend} className="p-4 border-t bg-white flex gap-2">
-        <Input 
-          placeholder="Nhập câu hỏi của bạn..." 
-          value={input} 
+        <Input
+          placeholder="Nhap cau hoi cua ban..."
+          value={input}
           onChange={(e) => setInput(e.target.value)}
           className="flex-1"
         />

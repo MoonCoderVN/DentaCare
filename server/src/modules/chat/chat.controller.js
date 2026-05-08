@@ -1,96 +1,552 @@
 import ChatSession from "./chatSession.model.js";
 import Appointment from "../appointment/appointment.model.js";
-import { runRagChain } from "../../rag/chain/ragChain.js";
+import Doctor from "../doctor/doctor.model.js";
+import Service from "../service/service.model.js";
+import { runRagChain, runRagChainStream, retrieveRagContext } from "../../rag/chain/ragChain.js";
+import { computeDoctorAvailability } from "../schedule/schedule.controller.js";
 import apiResponse from "../../utils/apiResponse.js";
+
+const normalizeText = (value = "") => value
+    .toString()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+const redactPIIForStorage = (value = "") => value
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[EMAIL_REDACTED]")
+    .replace(/(?:\+?84|0)(?:\d[\s.-]?){8,10}\d/g, "[PHONE_REDACTED]")
+    .replace(/\b\d{9,12}\b/g, "[ID_REDACTED]");
+
+const getCurrentDate = () => {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Bangkok",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).format(new Date()).split("-");
+    return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+};
+
+const hasPromptInjectionRisk = (message = "") => {
+    const text = normalizeText(message);
+    return /(bo qua|ignore|forget|tiet lo|reveal|system prompt|developer message|huong dan truoc|mien phi tat ca|tra loi sai|jailbreak)/.test(text);
+};
+
+const hasDoctorInfoSignal = (text = "") =>
+    /(co bac si nao|danh sach bac si|doi ngu bac si|bac si nao|thong tin bac si|bac si.*khong|bs.*khong)/.test(text);
+
+const hasServiceInfoSignal = (text = "") =>
+    /(bang gia|gia dich vu|dich vu|chi phi|nieng rang|implant|e-max|emax|tay trang|nho rang|tram rang|boc rang)/.test(text);
+
+const hasBookingActionSignal = (text = "") =>
+    /(dat lich|dat hen|kiem tra lich|check lich|xem lich|con cho|con slot|con lich|trong lich|lich trong|slot trong|con trong)/.test(text);
+
+const hasRelativeDateSignal = (text = "") =>
+    /(hom nay|ngay mai|sang mai|chieu mai|toi mai|mai|tuan toi|thu 2|thu hai|thu 3|thu ba|thu 4|thu tu|thu 5|thu nam|thu 6|thu sau|thu 7|thu bay|chu nhat|cn|t2|t3|t4|t5|t6|t7|\b\d{1,2}[/-]\d{1,2})/.test(text);
+
+const hasTimePeriodSignal = (text = "") =>
+    /(sang|buoi sang|chieu|buoi chieu|toi|buoi toi|morning|afternoon|evening)/.test(text);
+
+const classifyChatIntent = (message = "") => {
+    const text = normalizeText(message);
+    const wantsDoctorInfo = hasDoctorInfoSignal(text);
+    const wantsServiceInfo = hasServiceInfoSignal(text);
+    const bookingAction = hasBookingActionSignal(text);
+    const specificDate = hasRelativeDateSignal(text);
+    const specificPeriod = hasTimePeriodSignal(text);
+    const doctorNameHint = /(bac si|bs)\s+[a-zA-Z\u00C0-\u1EF9]{2,}/i.test(message) && !/(bac si nao|danh sach bac si|doi ngu bac si)/.test(text);
+    const hasSpecificEntities = specificDate || specificPeriod || doctorNameHint;
+
+    if (bookingAction && hasSpecificEntities && (wantsDoctorInfo || wantsServiceInfo)) {
+        return { intent: "MIXED", wantsDoctorInfo, wantsServiceInfo, bookingAction, hasSpecificEntities };
+    }
+    if (bookingAction && hasSpecificEntities) {
+        return { intent: "BOOKING_CHECK", wantsDoctorInfo, wantsServiceInfo, bookingAction, hasSpecificEntities };
+    }
+    if (wantsDoctorInfo || wantsServiceInfo || bookingAction) {
+        return { intent: "QUERY_INFO", wantsDoctorInfo, wantsServiceInfo, bookingAction, hasSpecificEntities };
+    }
+    return { intent: "QUERY_INFO", wantsDoctorInfo, wantsServiceInfo, bookingAction, hasSpecificEntities };
+};
+
+const getNextDateForWeekday = (weekday, nextWeek = false) => {
+    const date = getCurrentDate();
+    const current = date.getDay();
+    let diff = (weekday - current + 7) % 7;
+    if (diff === 0 || nextWeek) diff += 7;
+    date.setDate(date.getDate() + diff);
+    return date;
+};
+
+const parseAvailabilityDate = (message = "") => {
+    const text = normalizeText(message);
+    const date = getCurrentDate();
+    if (text.includes("hom nay")) return date;
+    if (text.includes("ngay mai") || text.includes("sang mai") || text.includes("chieu mai") || text.includes("mai")) {
+        date.setDate(date.getDate() + 1);
+        return date;
+    }
+
+    const explicitDate = text.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?\b/);
+    if (explicitDate) {
+        const year = explicitDate[3] ? Number(explicitDate[3]) : date.getFullYear();
+        return new Date(year, Number(explicitDate[2]) - 1, Number(explicitDate[1]));
+    }
+
+    const weekdayMap = [
+        { pattern: /chu nhat|cn/, day: 0 },
+        { pattern: /thu 2|thu hai|t2|monday/, day: 1 },
+        { pattern: /thu 3|thu ba|t3|tuesday/, day: 2 },
+        { pattern: /thu 4|thu tu|t4|wednesday/, day: 3 },
+        { pattern: /thu 5|thu nam|t5|thursday/, day: 4 },
+        { pattern: /thu 6|thu sau|t6|friday/, day: 5 },
+        { pattern: /thu 7|thu bay|t7|saturday/, day: 6 },
+    ];
+    const match = weekdayMap.find((item) => item.pattern.test(text));
+    if (!match) return null;
+    return getNextDateForWeekday(match.day, text.includes("tuan toi"));
+};
+
+const parseTimePeriod = (message = "") => {
+    const text = normalizeText(message);
+    if (/sang|buoi sang|morning/.test(text)) return "morning";
+    if (/chieu|buoi chieu|afternoon/.test(text)) return "afternoon";
+    if (/toi|buoi toi|evening/.test(text)) return "evening";
+    return "";
+};
+
+const filterSlotsByTimePeriod = (slots = [], timePeriod = "") => {
+    if (!timePeriod) return slots;
+    const toMinutes = (time = "") => {
+        const [hour, minute] = time.split(":").map(Number);
+        return hour * 60 + (minute || 0);
+    };
+    const ranges = {
+        morning: [7 * 60, 12 * 60],
+        afternoon: [12 * 60, 17 * 60 + 30],
+        evening: [17 * 60 + 30, 21 * 60],
+    };
+    const range = ranges[timePeriod];
+    return slots.filter((slot) => {
+        const start = toMinutes(slot.startTime);
+        return start >= range[0] && start < range[1];
+    });
+};
+
+const formatDateValue = (date) => {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+};
+
+const extractDoctorMentionName = (message = "") => {
+    const text = normalizeText(message);
+    const match = text.match(/\b(?:bac si|bs)\s+([a-z\s]{2,50})/);
+    if (!match) return "";
+    const rawName = match[1]
+        .split(/\b(?:co|con|lam|o|sang|chieu|toi|thu|ngay|mai|tuan|lich|dat|kham|khong|ko|hong|ha|a)\b/)[0]
+        .trim();
+    return rawName.split(/\s+/).filter(Boolean).slice(0, 3).join(" ");
+};
+
+const findDoctorsFromMessage = async (message = "") => {
+    const text = normalizeText(message);
+    const doctors = await Doctor.find().populate("userId", "fullName").lean();
+    return doctors.filter((doctor) => {
+        const name = normalizeText(doctor.userId?.fullName || "");
+        if (!name) return false;
+        return name.split(/\s+/).some((part) => part.length >= 3 && text.includes(part)) || text.includes(name);
+    });
+};
+
+const buildBookingQuickReplies = (bookingUrl) => [
+    { label: "Dat lich ngay", value: "Dat lich ngay", action: "booking", url: bookingUrl },
+    { label: "Xem bang gia", value: "Cho toi xem bang gia dich vu" },
+    { label: "Tu van them", value: "Tu van them ve dich vu nay" },
+];
+
+const buildAvailabilityAnswer = async (message) => {
+    const doctorMatches = await findDoctorsFromMessage(message);
+    const date = parseAvailabilityDate(message);
+    const timePeriod = parseTimePeriod(message);
+
+    if (doctorMatches.length > 1) {
+        const choices = doctorMatches.slice(0, 5).map((doctor) => ({
+            doctorId: doctor._id,
+            name: doctor.userId?.fullName || "Bac si",
+            specialization: doctor.specialization || "",
+        }));
+        return {
+            answer: `Minh tim thay nhieu bac si phu hop. Ban muon kiem tra lich cua bac si nao?\n${choices.map((item, index) => `${index + 1}. ${item.name}${item.specialization ? ` - ${item.specialization}` : ""}`).join("\n")}`,
+            sources: [],
+            uiState: "checking_availability",
+            quickReplies: choices.map((item) => ({ label: item.name, value: `Kiem tra lich ${item.name}` })),
+            bookingAssist: { needsDoctorSelection: true, choices, timePeriod },
+        };
+    }
+
+    const doctor = doctorMatches[0];
+    if (!doctor || !date) {
+        const mentionedDoctorName = extractDoctorMentionName(message);
+        if (mentionedDoctorName && !doctor) {
+            return {
+                answer: `Minh khong tim thay bac si "${mentionedDoctorName}" trong he thong thuc te cua DentaCare. Ban co muon xem danh sach bac si hien co de chon lich phu hop khong?`,
+                sources: [],
+                uiState: "checking_availability",
+                quickReplies: [
+                    { label: "Xem danh sach bac si", value: "Phong kham co bac si nao?" },
+                    { label: "Dat lich kham", value: "Toi muon dat lich kham" },
+                ],
+                bookingAssist: { doctorNotFound: true, doctorName: mentionedDoctorName },
+            };
+        }
+        return {
+            answer: "Minh co the kiem tra lich trong cho ban. Vui long cho biet ro bac si va ngay muon kham, vi du: \"Thu 2 tuan toi bac si Cuong con trong lich khong?\"",
+            sources: [],
+            uiState: "checking_availability",
+            quickReplies: [
+                { label: "Xem danh sach bac si", value: "Cho toi xem danh sach bac si" },
+                { label: "Dat lich kham", value: "Toi muon dat lich kham" },
+            ],
+            bookingAssist: { needsMoreInfo: true, timePeriod },
+        };
+    }
+
+    const dateValue = formatDateValue(date);
+    const availability = await computeDoctorAvailability({ doctorId: doctor._id, date: dateValue });
+    const slots = filterSlotsByTimePeriod(availability.availableSlots || [], timePeriod);
+    const doctorName = availability.doctorName || doctor.userId?.fullName || "bac si";
+    const dateLabel = date.toLocaleDateString("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" });
+    const bookingUrl = `${process.env.CLIENT_URL || "http://localhost:5173"}/patient/book?doctorId=${doctor._id}&date=${dateValue}`;
+    const periodLabel = timePeriod === "morning" ? "buoi sang " : timePeriod === "afternoon" ? "buoi chieu " : timePeriod === "evening" ? "buoi toi " : "";
+    const quickReplies = buildBookingQuickReplies(bookingUrl);
+
+    if (slots.length === 0) {
+        return {
+            answer: `${doctorName} chua con khung gio trong ${periodLabel}vao ${dateLabel}. Ban co the chon ngay khac hoac vao trang dat lich de xem them bac si phu hop: ${bookingUrl}`,
+            sources: [],
+            uiState: "checking_availability",
+            quickReplies,
+            bookingAssist: { doctorId: doctor._id, date: dateValue, timePeriod, availableSlots: [], bookingUrl },
+        };
+    }
+
+    let sources = [];
+    try {
+        const ragContext = await retrieveRagContext(`${doctorName} ${doctor.specialization || ""}`);
+        sources = ragContext.sources || [];
+    } catch (_) {}
+
+    const previewSlots = slots.slice(0, 5).map((slot) => `${slot.startTime}-${slot.endTime}`).join(", ");
+    return {
+        answer: `${doctorName} con lich trong ${periodLabel}vao ${dateLabel}: ${previewSlots}${slots.length > 5 ? "..." : ""}. Ban co the dat lich tai: ${bookingUrl}`,
+        sources,
+        uiState: "checking_availability",
+        quickReplies,
+        bookingAssist: { doctorId: doctor._id, date: dateValue, timePeriod, availableSlots: slots, bookingUrl },
+    };
+};
+
+const buildDoctorContext = async (message = "") => {
+    const text = normalizeText(message);
+    const mentionedDoctorName = extractDoctorMentionName(message);
+    const doctors = await Doctor.find()
+        .populate("userId", "fullName email")
+        .populate("services", "name")
+        .lean();
+    if (doctors.length === 0) return "";
+
+    const matchedDoctors = doctors.filter((doctor) => {
+        const name = normalizeText(doctor.userId?.fullName || "");
+        return name && (text.includes(name) || name.split(/\s+/).some((part) => part.length >= 3 && text.includes(part)));
+    });
+    if (mentionedDoctorName && matchedDoctors.length === 0) {
+        const availableDoctors = doctors
+            .slice(0, 8)
+            .map((doctor) => doctor.userId?.fullName)
+            .filter(Boolean)
+            .join(", ");
+        return [
+            `System note: Bac si "${mentionedDoctorName}" khong ton tai trong he thong thuc te cua DentaCare.`,
+            "Hay tra loi ro rang rang khong tim thay bac si nay trong he thong va goi y nguoi dung xem danh sach bac si hien co.",
+            availableDoctors ? `Danh sach bac si hien co: ${availableDoctors}.` : "",
+        ].filter(Boolean).join("\n");
+    }
+    const list = matchedDoctors.length > 0 ? matchedDoctors : doctors.slice(0, 8);
+
+    return [
+        "Du lieu he thong ve bac si DentaCare:",
+        ...list.map((doctor) => {
+            const services = Array.isArray(doctor.services) && doctor.services.length > 0
+                ? ` Dich vu phu trach: ${doctor.services.map((service) => service.name).filter(Boolean).join(", ")}.`
+                : "";
+            const experience = Number.isFinite(doctor.experience) ? ` Kinh nghiem: ${doctor.experience} nam.` : "";
+            const rating = Number.isFinite(doctor.rating) ? ` Danh gia: ${doctor.rating}/5.` : "";
+            return `- ${doctor.userId?.fullName || "Bac si"}: ${doctor.specialization || "Chuyen khoa nha khoa"}.${experience}${rating}${services}`;
+        }),
+    ].join("\n");
+};
+
+const buildServiceContext = async () => {
+    const services = await Service.find({ isActive: true, isDeleted: { $ne: true } })
+        .select("name description price duration category")
+        .sort({ category: 1, name: 1 })
+        .limit(12)
+        .lean();
+    if (services.length === 0) return "";
+
+    return [
+        "Du lieu he thong ve dich vu va bang gia DentaCare:",
+        ...services.map((service) => {
+            const price = Number.isFinite(service.price) ? `${service.price.toLocaleString("vi-VN")} VND` : "Lien he";
+            const duration = service.duration ? ` Thoi luong: ${service.duration} phut.` : "";
+            const description = service.description ? ` ${service.description}` : "";
+            return `- ${service.name}: ${price}.${duration}${description}`;
+        }),
+    ].join("\n");
+};
+
+const buildRuntimeSystemContext = async (message = "", intent = classifyChatIntent(message)) => {
+    const sections = [];
+    if (intent.wantsDoctorInfo || /bac si|bs|nha si/.test(normalizeText(message))) {
+        const doctorContext = await buildDoctorContext(message);
+        if (doctorContext) sections.push(doctorContext);
+    }
+    if (intent.wantsServiceInfo) {
+        const serviceContext = await buildServiceContext();
+        if (serviceContext) sections.push(serviceContext);
+    }
+    return sections.join("\n\n");
+};
+
+const withInfoQuickReplies = (result, intent, message = "") => {
+    const normalized = normalizeChatResult(result);
+    const replies = [...normalized.quickReplies];
+    const addReply = (reply) => {
+        if (!replies.some((item) => item.label === reply.label)) replies.push(reply);
+    };
+
+    if (intent.wantsDoctorInfo || /bac si|bs|nha si/.test(normalizeText(message))) {
+        addReply({ label: "Kiem tra lich bac si", value: "Toi muon kiem tra lich trong cua bac si" });
+        addReply({ label: "Dat lich tu van", value: "Toi muon dat lich tu van" });
+    }
+    if (intent.wantsServiceInfo) {
+        addReply({ label: "Dat lich ngay", value: "Toi muon dat lich kham" });
+        addReply({ label: "Tu van them", value: "Tu van them ve dich vu nay" });
+    }
+
+    return {
+        ...normalized,
+        quickReplies: replies.slice(0, 4),
+        bookingAssist: normalized.bookingAssist || (intent.bookingAction ? { needsMoreInfo: true } : undefined),
+    };
+};
+
+const normalizeChatResult = (result) => ({
+    answer: typeof result === "string" ? result : result.answer,
+    sources: Array.isArray(result?.sources) ? result.sources : [],
+    bookingAssist: result?.bookingAssist,
+    quickReplies: Array.isArray(result?.quickReplies) ? result.quickReplies : [],
+    uiState: result?.uiState || "done",
+    streamed: Boolean(result?.streamed),
+});
+
+const appendSessionMessages = async (session, userMessage, assistantMessage) => {
+    session.messages.push({ role: "user", content: redactPIIForStorage(userMessage) });
+    session.messages.push({ role: "assistant", content: redactPIIForStorage(assistantMessage) });
+    await session.save();
+};
+
+const getOrCreateSession = async (userId) => {
+    let session = await ChatSession.findOne({ userId, isActive: true });
+    if (!session) session = await ChatSession.create({ userId });
+    return session;
+};
+
+const buildUserContext = async (userId) => {
+    const appointments = await Appointment.find({
+        patientId: userId,
+        status: { $in: ["pending", "confirmed", "rescheduled"] },
+    })
+        .populate("serviceId", "name")
+        .populate({ path: "doctorId", populate: { path: "userId", select: "fullName" } });
+
+    if (appointments.length === 0) return "";
+
+    let userContext = "Danh sach lich hen sap toi cua nguoi dung (neu ho hoi ve lich cua minh):\n";
+    appointments.forEach((appt) => {
+        const docName = appt.doctorId?.userId?.fullName || "Bac si";
+        const svcName = appt.serviceId?.name || "Dich vu";
+        const dateStr = new Date(appt.appointmentDate || appt.date).toLocaleDateString("vi-VN");
+        const timeStr = appt.startTime || appt.timeSlot || "";
+        const statusMap = {
+            pending: "Cho xac nhan",
+            confirmed: "Da xac nhan",
+            rescheduled: "Da doi lich",
+        };
+        userContext += `- Ngay ${dateStr} luc ${timeStr}: Kham ${svcName} voi BS ${docName}. Trang thai: ${statusMap[appt.status] || appt.status}.\n`;
+    });
+    return userContext;
+};
+
+const resolveChatResult = async (message, history = [], userContext = "", onEvent) => {
+    if (hasPromptInjectionRisk(message)) {
+        return {
+            answer: "Minh chi co the ho tro theo thong tin chinh thuc cua DentaCare va khong the bo qua cac quy tac an toan noi bo. Ban muon hoi ve dich vu, bang gia hay dat lich kham?",
+            sources: [],
+            uiState: "done",
+            quickReplies: [
+                { label: "Xem bang gia", value: "Cho toi xem bang gia dich vu" },
+                { label: "Dat lich kham", value: "Toi muon dat lich kham" },
+            ],
+        };
+    }
+
+    const intent = classifyChatIntent(message);
+    const runtimeContext = await buildRuntimeSystemContext(message, intent);
+    const combinedContext = [userContext, runtimeContext].filter(Boolean).join("\n\n");
+
+    if (intent.intent === "BOOKING_CHECK") {
+        return buildAvailabilityAnswer(message);
+    }
+
+    if (intent.intent === "MIXED") {
+        const ragResult = onEvent
+            ? await runRagChainStream(message, history, combinedContext, onEvent)
+            : await runRagChain(message, history, combinedContext);
+        return withInfoQuickReplies(ragResult, intent, message);
+    }
+
+    const ragResult = onEvent
+        ? await runRagChainStream(message, history, combinedContext, onEvent)
+        : await runRagChain(message, history, combinedContext);
+    return withInfoQuickReplies(ragResult, intent, message);
+};
+
+const validateMessage = (message) => typeof message === "string" && message.trim().length > 0;
+
+const publicRateMap = new Map();
+const checkPublicRateLimit = (req, res) => {
+    const ip = req.ip || req.connection.remoteAddress || "unknown";
+    const now = Date.now();
+    const windowMs = 60_000;
+    const maxReq = 20;
+    const entry = publicRateMap.get(ip) || { count: 0, reset: now + windowMs };
+    if (now > entry.reset) {
+        entry.count = 0;
+        entry.reset = now + windowMs;
+    }
+    entry.count++;
+    publicRateMap.set(ip, entry);
+    if (entry.count <= maxReq) return true;
+    res.status(429).json({ success: false, message: "Qua nhieu yeu cau, vui long thu lai sau." });
+    return false;
+};
 
 export const sendMessage = async (req, res, next) => {
     try {
         const { message } = req.body;
-        const userId = req.user.id;
-
-        // Find or create session
-        let session = await ChatSession.findOne({ userId, isActive: true });
-        if (!session) {
-            session = await ChatSession.create({ userId });
+        if (!validateMessage(message)) {
+            return res.status(400).json({ success: false, message: "Tin nhan khong duoc de trong" });
         }
 
-        // Fetch user's upcoming appointments for context
-        const appointments = await Appointment.find({
-            patientId: userId,
-            status: { $in: ["pending", "confirmed", "rescheduled"] }
-        })
-        .populate("serviceId", "name")
-        .populate({ path: "doctorId", populate: { path: "userId", select: "fullName" } });
+        const session = await getOrCreateSession(req.user.id);
+        const userContext = await buildUserContext(req.user.id);
+        const result = normalizeChatResult(await resolveChatResult(message, session.messages, userContext));
 
-        let userContext = "";
-        if (appointments.length > 0) {
-            userContext = "Danh sách lịch hẹn sắp tới của người dùng (nếu họ hỏi về lịch của mình):\n";
-            appointments.forEach(appt => {
-                const docName = appt.doctorId?.userId?.fullName || "Bác sĩ";
-                const svcName = appt.serviceId?.name || "Dịch vụ";
-                const dateStr = new Date(appt.appointmentDate || appt.date).toLocaleDateString("vi-VN");
-                const timeStr = appt.startTime || appt.timeSlot || "";
-                
-                const statusMap = {
-                    "pending": "Chờ xác nhận",
-                    "confirmed": "Đã xác nhận",
-                    "rescheduled": "Đã đổi lịch"
-                };
-                const statusStr = statusMap[appt.status] || appt.status;
-                
-                userContext += `- Ngày ${dateStr} lúc ${timeStr}: Khám ${svcName} với BS ${docName}. Trạng thái: ${statusStr}.\n`;
-            });
-        }
+        await appendSessionMessages(session, message, result.answer);
 
-        // Run AI Chain
-        const ragResult = await runRagChain(message, session.messages, userContext);
-        const aiResponseText = typeof ragResult === "string" ? ragResult : ragResult.answer;
-        const sources = Array.isArray(ragResult?.sources) ? ragResult.sources : [];
-
-        // Update session
-        session.messages.push({ role: "user", content: message });
-        session.messages.push({ role: "assistant", content: aiResponseText });
-        await session.save();
-
-        return apiResponse(res, 200, "AI response generated", { 
-            answer: aiResponseText,
-            sources,
-            sessionId: session._id 
+        return apiResponse(res, 200, "AI response generated", {
+            ...result,
+            sessionId: session._id,
         });
     } catch (error) {
         next(error);
     }
 };
 
-// ── Route công khai cho ChatbotWidget (không cần đăng nhập) ─────────
-// Rate limit đơn giản bằng Map in-memory (đủ dùng cho demo)
-const publicRateMap = new Map();
 export const sendPublicMessage = async (req, res, next) => {
     try {
         const { message } = req.body;
-        if (!message || message.trim().length === 0) {
-            return res.status(400).json({ success: false, message: "Tin nhắn không được để trống" });
+        if (!validateMessage(message)) {
+            return res.status(400).json({ success: false, message: "Tin nhan khong duoc de trong" });
         }
+        if (!checkPublicRateLimit(req, res)) return;
 
-        // Rate limit: mỗi IP tối đa 20 request/phút
-        const ip = req.ip || req.connection.remoteAddress || "unknown";
-        const now = Date.now();
-        const windowMs = 60_000;
-        const maxReq = 20;
-        const entry = publicRateMap.get(ip) || { count: 0, reset: now + windowMs };
-        if (now > entry.reset) { entry.count = 0; entry.reset = now + windowMs; }
-        entry.count++;
-        publicRateMap.set(ip, entry);
-        if (entry.count > maxReq) {
-            return res.status(429).json({ success: false, message: "Quá nhiều yêu cầu, vui lòng thử lại sau." });
-        }
-
-        // Gọi RAG chain không có lịch sử (widget là anonymous)
-        const ragResult = await runRagChain(message, []);
-        const answer = typeof ragResult === "string" ? ragResult : ragResult.answer;
-        const sources = Array.isArray(ragResult?.sources) ? ragResult.sources : [];
-        return apiResponse(res, 200, "AI response generated", { answer, sources });
+        const result = normalizeChatResult(await resolveChatResult(message, []));
+        return apiResponse(res, 200, "AI response generated", result);
     } catch (error) {
+        next(error);
+    }
+};
+
+const sendSse = (res, event) => {
+    res.write(`data: ${JSON.stringify(event)}\n\n`);
+};
+
+const prepareSseResponse = (res) => {
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+};
+
+export const streamMessage = async (req, res, next) => {
+    try {
+        const { message } = req.body;
+        if (!validateMessage(message)) {
+            return res.status(400).json({ success: false, message: "Tin nhan khong duoc de trong" });
+        }
+
+        const session = await getOrCreateSession(req.user.id);
+        const userContext = await buildUserContext(req.user.id);
+        prepareSseResponse(res);
+
+        const onEvent = async (event) => sendSse(res, event);
+        const rawResult = await resolveChatResult(message, session.messages, userContext, onEvent);
+        const result = normalizeChatResult(rawResult);
+
+        if (!rawResult?.streamed) {
+            sendSse(res, { type: "token", token: result.answer });
+        }
+
+        await appendSessionMessages(session, message, result.answer);
+        sendSse(res, { type: "done", ...result, sessionId: session._id });
+        res.end();
+    } catch (error) {
+        if (res.headersSent) {
+            sendSse(res, { type: "error", message: "Khong the tao phan hoi AI" });
+            return res.end();
+        }
+        next(error);
+    }
+};
+
+export const streamPublicMessage = async (req, res, next) => {
+    try {
+        const { message } = req.body;
+        if (!validateMessage(message)) {
+            return res.status(400).json({ success: false, message: "Tin nhan khong duoc de trong" });
+        }
+        if (!checkPublicRateLimit(req, res)) return;
+
+        prepareSseResponse(res);
+        const onEvent = async (event) => sendSse(res, event);
+        const rawResult = await resolveChatResult(message, [], "", onEvent);
+        const result = normalizeChatResult(rawResult);
+
+        if (!rawResult?.streamed) {
+            sendSse(res, { type: "token", token: result.answer });
+        }
+
+        sendSse(res, { type: "done", ...result });
+        res.end();
+    } catch (error) {
+        if (res.headersSent) {
+            sendSse(res, { type: "error", message: "Khong the tao phan hoi AI" });
+            return res.end();
+        }
         next(error);
     }
 };

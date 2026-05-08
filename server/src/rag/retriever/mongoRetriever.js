@@ -1,66 +1,183 @@
 import Knowledge from "../../modules/chat/knowledge.model.js";
+import { buildKnowledgeEmbeddingText, createEmbedding, getEmbeddingConfig } from "./embeddingService.js";
 
-/**
- * Tìm kiếm knowledge entries từ MongoDB dựa trên query text.
- * Dùng $text search (nếu có index) hoặc $regex fallback.
- * Trả về tối đa `topK` entries liên quan nhất.
- */
-export const getMongoRetriever = (topK = 5) => {
-    return {
-        invoke: async (query) => {
-            if (!query || query.trim().length === 0) return [];
+const normalizeDoc = (doc, metadata = {}) => ({
+    pageContent: `[${doc.title}]\n${doc.content}`,
+    metadata: {
+        title: doc.title,
+        source: doc.source || "manual",
+        category: doc.category,
+        knowledgeId: String(doc._id),
+        keywords: doc.keywords || [],
+        ...metadata,
+    },
+});
 
-            // Chuẩn hoá từ khoá: tách thành các từ đơn
-            const words = query
-                .toLowerCase()
-                .replace(/[?!.,]/g, "")
-                .split(/\s+/)
-                .filter((w) => w.length > 1);
+export const upsertMongoKnowledgeVectors = async (items) => {
+    const docs = Array.isArray(items) ? items : [items];
+    const activeDocs = docs.filter((item) => item && item.isActive !== false);
+    if (activeDocs.length === 0) return;
 
-            if (words.length === 0) return [];
+    const { provider, model } = getEmbeddingConfig();
+    for (const item of activeDocs) {
+        const embedding = await createEmbedding(buildKnowledgeEmbeddingText(item));
+        await Knowledge.findByIdAndUpdate(item._id, {
+            $set: {
+                embedding,
+                embeddingProvider: provider,
+                embeddingModel: model,
+                embeddedAt: new Date(),
+            },
+        });
+    }
+};
 
-            // Build regex để match bất kỳ từ nào trong query
-            const regexPattern = words.join("|");
-            const regex = new RegExp(regexPattern, "i");
+export const clearMongoKnowledgeVectorsByIds = async (ids = []) => {
+    const cleanIds = ids.filter(Boolean);
+    if (cleanIds.length === 0) return;
+    await Knowledge.updateMany(
+        { _id: { $in: cleanIds } },
+        {
+            $unset: { embedding: "", embeddedAt: "" },
+            $set: { embeddingProvider: "", embeddingModel: "" },
+        }
+    );
+};
 
-            // Tìm trong title, content và keywords
-            const results = await Knowledge.find({
-                isActive: true,
-                $or: [
-                    { title:    { $regex: regex } },
-                    { content:  { $regex: regex } },
-                    { keywords: { $in: words.map((w) => new RegExp(w, "i")) } },
-                ],
-            })
-                .select("title content category keywords source")
-                .limit(topK * 2)      // lấy nhiều hơn rồi score
-                .lean();
+const normalizeScore = (score, maxScore) => {
+    if (!Number.isFinite(score) || score <= 0) return 0;
+    if (!Number.isFinite(maxScore) || maxScore <= 0) return score;
+    return score / maxScore;
+};
 
-            if (results.length === 0) return [];
+const keywordSearch = async (query, topK) => {
+    const words = query
+        .toLowerCase()
+        .replace(/[?!.,]/g, "")
+        .split(/\s+/)
+        .filter((w) => w.length > 1);
 
-            // Score: đếm số từ query xuất hiện trong content+title
-            const scored = results.map((doc) => {
-                const text = `${doc.title} ${doc.content} ${doc.keywords?.join(" ")}`.toLowerCase();
-                const score = words.reduce((acc, w) => {
-                    const matches = (text.match(new RegExp(w, "gi")) || []).length;
-                    return acc + matches;
-                }, 0);
-                return { doc, score };
+    if (words.length === 0) return [];
+
+    const regex = new RegExp(words.join("|"), "i");
+    const results = await Knowledge.find({
+        isActive: true,
+        $or: [
+            { title: { $regex: regex } },
+            { content: { $regex: regex } },
+            { keywords: { $in: words.map((w) => new RegExp(w, "i")) } },
+        ],
+    })
+        .select("title content category keywords source")
+        .limit(topK * 2)
+        .lean();
+
+    const scored = results.map((doc) => {
+        const text = `${doc.title} ${doc.content} ${doc.keywords?.join(" ")}`.toLowerCase();
+        const score = words.reduce((acc, w) => acc + ((text.match(new RegExp(w, "gi")) || []).length), 0);
+        return { doc, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    const maxScore = scored[0]?.score || 1;
+    return scored.slice(0, topK).map(({ doc, score }) =>
+        normalizeDoc(doc, {
+            keywordScore: normalizeScore(score, maxScore),
+            retrievalMode: "keyword",
+        })
+    );
+};
+
+export const getMongoRetriever = (topK = 5) => ({
+    invoke: async (query) => {
+        if (!query || query.trim().length === 0) return [];
+
+        const hybridEnabled = process.env.RAG_HYBRID_ENABLED !== "false";
+        const vectorWeight = Number(process.env.RAG_VECTOR_WEIGHT || 0.7);
+        const keywordWeight = Number(process.env.RAG_KEYWORD_WEIGHT || 0.3);
+
+        try {
+            const queryVector = await createEmbedding(query);
+            const results = await Knowledge.aggregate([
+                {
+                    $vectorSearch: {
+                        index: process.env.ATLAS_VECTOR_INDEX || "knowledge_vector_index",
+                        path: process.env.ATLAS_VECTOR_PATH || "embedding",
+                        queryVector,
+                        numCandidates: Number(process.env.ATLAS_VECTOR_CANDIDATES || 100),
+                        limit: hybridEnabled ? topK * 2 : topK,
+                        filter: { isActive: true },
+                    },
+                },
+                {
+                    $project: {
+                        title: 1,
+                        content: 1,
+                        category: 1,
+                        keywords: 1,
+                        source: 1,
+                        score: { $meta: "vectorSearchScore" },
+                    },
+                },
+            ]);
+            const vectorDocs = results.map((doc) =>
+                normalizeDoc(doc, {
+                    vectorScore: Number(doc.score || 0),
+                    retrievalMode: "vector",
+                })
+            );
+
+            if (!hybridEnabled) {
+                if (vectorDocs.length > 0) return vectorDocs.slice(0, topK);
+                return keywordSearch(query, topK);
+            }
+
+            const keywordDocs = await keywordSearch(query, topK * 2);
+            const merged = new Map();
+
+            vectorDocs.forEach((doc) => {
+                const key = doc.metadata.knowledgeId || doc.pageContent.slice(0, 120);
+                merged.set(key, {
+                    doc,
+                    vectorScore: Number(doc.metadata.vectorScore || 0),
+                    keywordScore: 0,
+                });
             });
 
-            // Sắp xếp theo score giảm dần, lấy topK
-            scored.sort((a, b) => b.score - a.score);
-            const topDocs = scored.slice(0, topK).map(({ doc }) => doc);
+            keywordDocs.forEach((doc) => {
+                const key = doc.metadata.knowledgeId || doc.pageContent.slice(0, 120);
+                const current = merged.get(key);
+                if (current) {
+                    current.keywordScore = Math.max(current.keywordScore, Number(doc.metadata.keywordScore || 0));
+                    current.doc.metadata.retrievalMode = "hybrid";
+                    current.doc.metadata.keywordScore = current.keywordScore;
+                } else {
+                    merged.set(key, {
+                        doc,
+                        vectorScore: 0,
+                        keywordScore: Number(doc.metadata.keywordScore || 0),
+                    });
+                }
+            });
 
-            return topDocs.map((doc) => ({
-                pageContent: `[${doc.title}]\n${doc.content}`,
-                metadata: {
-                    title: doc.title,
-                    source: doc.source || "manual",
-                    category: doc.category,
-                    knowledgeId: String(doc._id),
-                },
-            }));
-        },
-    };
-};
+            const ranked = [...merged.values()]
+                .map((item) => ({
+                    ...item,
+                    score: item.vectorScore * vectorWeight + item.keywordScore * keywordWeight,
+                }))
+                .sort((a, b) => b.score - a.score)
+                .slice(0, topK)
+                .map((item) => {
+                    item.doc.metadata.hybridScore = item.score;
+                    item.doc.metadata.retrievalMode = item.doc.metadata.retrievalMode || "hybrid";
+                    return item.doc;
+                });
+
+            if (ranked.length > 0) return ranked;
+        } catch (err) {
+            console.warn("[RAG] Atlas Vector Search fallback to keyword:", err.message);
+        }
+
+        return keywordSearch(query, topK);
+    },
+});

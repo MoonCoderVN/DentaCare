@@ -1,8 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -37,19 +35,29 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Search, Filter, CheckCircle, XCircle, Eye, Calendar, Loader2, LogIn, ClipboardCheck, Edit2, Clock, AlertCircle } from "lucide-react";
-import { AdminPageHeader, AdminStatCard, AdminToolbar, AdminSearchBox, AdminEmptyState, AdminLoadingState } from "@/components/admin/AdminUI";
+import { Filter, CheckCircle, XCircle, Eye, Calendar, Loader2, LogIn, ClipboardCheck, Edit2, Clock, AlertCircle, RefreshCw } from "lucide-react";
+import { AdminPageHeader, AdminStatCard, AdminToolbar, AdminSearchBox, AdminLoadingState } from "@/components/admin/AdminUI";
 import axiosInstance from "@/services/axiosInstance";
 import { toast } from "sonner";
 import { usePageFocus } from "@/hooks/usePageFocus";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeEvent";
 import { isAppointmentOverdue } from "@/utils/appointmentStatus";
 
+const normalizeAppointmentsResponse = (payload) => {
+  if (Array.isArray(payload?.data)) return payload.data;
+  if (Array.isArray(payload?.appointments)) return payload.appointments;
+  if (Array.isArray(payload)) return payload;
+  return null;
+};
+
+const getAppointmentFetchMessage = (error) =>
+  error?.response?.data?.message || error?.message || "Không thể tải danh sách lịch hẹn";
+
 export default function AdminAppointmentsPage() {
   const refreshKey = useRealtimeRefresh(["appointment:changed"]);
-  const [appointments, setAppointments] = useState([]);
   const [allAppointments, setAllAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedAppointment, setSelectedAppointment] = useState(null);
@@ -67,13 +75,27 @@ export default function AdminAppointmentsPage() {
 
   const fetchAppointments = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
+    setFetchError("");
     try {
-      const res = await axiosInstance.get("/appointments/all");
-      const list = res.data.data || res.data.appointments || [];
+      let res;
+      try {
+        res = await axiosInstance.get("/appointments/all");
+      } catch (primaryError) {
+        const status = primaryError.response?.status;
+        if (![403, 404].includes(status)) throw primaryError;
+        res = await axiosInstance.get("/appointments");
+      }
+
+      const list = normalizeAppointmentsResponse(res.data);
+      if (!Array.isArray(list)) {
+        throw new Error("API trả về dữ liệu lịch hẹn không đúng định dạng");
+      }
       setAllAppointments(list);
     } catch (error) {
       console.error("Error fetching appointments:", error);
-      if (!silent && error.response?.status !== 404) toast.error("Lỗi khi tải danh sách lịch hẹn");
+      const message = getAppointmentFetchMessage(error);
+      setFetchError(message);
+      if (!silent) toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -268,6 +290,16 @@ export default function AdminAppointmentsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {fetchError && (
+            <div className="mb-5 flex flex-col gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
+              <span>{fetchError}</span>
+              <Button variant="outline" size="sm" onClick={() => fetchAppointments()} disabled={loading}>
+                <RefreshCw className="mr-2 h-4 w-4" />
+                Thử lại
+              </Button>
+            </div>
+          )}
+
           {/* Filters */}
           <AdminToolbar className="mb-7">
             <AdminSearchBox

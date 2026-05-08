@@ -30,8 +30,8 @@ export default function AdminSettingsPage() {
 
   const [notifSettings, setNotifSettings] = useState({
     emailNotify: true,
-    smsNotify: false,
     appointmentReminder: true,
+    reminderHoursBefore: 24,
     marketingEmails: false,
   });
 
@@ -54,8 +54,9 @@ export default function AdminSettingsPage() {
           setNotifSettings((prev) => ({
             ...prev,
             emailNotify:         data.emailNotify         ?? true,
-            smsNotify:           data.smsNotify           ?? false,
             appointmentReminder: data.appointmentReminder ?? true,
+            reminderHoursBefore: data.reminderHoursBefore ?? 24,
+            marketingEmails:     data.marketingEmails     ?? false,
           }));
         }
       } catch (err) {
@@ -94,8 +95,8 @@ export default function AdminSettingsPage() {
     try {
       await axiosInstance.put("/admin/settings", {
         emailNotify:         notifSettings.emailNotify,
-        smsNotify:           notifSettings.smsNotify,
         appointmentReminder: notifSettings.appointmentReminder,
+        reminderHoursBefore: notifSettings.reminderHoursBefore,
         marketingEmails:     notifSettings.marketingEmails,
       });
       toast.success("Đã lưu cài đặt thông báo");
@@ -258,15 +259,14 @@ export default function AdminSettingsPage() {
           <Separator />
           <div className="flex items-center justify-between">
             <div className="space-y-0.5">
-              <Label>Thông báo qua SMS</Label>
+              <Label>Thong bao trong ung dung</Label>
               <p className="text-sm text-muted-foreground">
-                Gửi tin nhắn SMS nhắc nhở lịch hẹn
-              </p>
+                Hien thi thong bao realtime trong he thong`r`n              </p>
             </div>
             <Switch
-              checked={notifSettings.smsNotify}
+              checked={notifSettings.appointmentReminder}
               onCheckedChange={(checked) =>
-              setNotifSettings({ ...notifSettings, smsNotify: checked })
+              setNotifSettings({ ...notifSettings, appointmentReminder: checked })
               } />
             
           </div>

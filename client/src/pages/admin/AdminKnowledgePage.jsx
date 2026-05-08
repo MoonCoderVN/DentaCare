@@ -12,7 +12,8 @@ import { Separator } from "@/components/ui/separator";
 import {
   Plus, Pencil, Trash2, Database, FileText,
   MessageSquare, BookOpen, Upload, File, CheckCircle2,
-  XCircle, Clock, Loader2, FileSpreadsheet, FileType2, Eye, Search
+  XCircle, Clock, Loader2, FileSpreadsheet, FileType2, Eye, Search,
+  AlertCircle, RefreshCw, ChevronLeft, ChevronRight
 } from "lucide-react";
 import { AdminPageHeader, AdminStatCard, AdminToolbar, AdminSearchBox, AdminEmptyState, AdminLoadingState } from "@/components/admin/AdminUI";
 import axiosInstance from "@/services/axiosInstance";
@@ -34,6 +35,57 @@ const STATUS_CONFIG = {
   failed:     { label: "Thất bại",   icon: XCircle,      cls: "text-red-500" },
 };
 
+const safeText = (value) => (typeof value === "string" ? value : "");
+const normalizeInlineText = (value) => safeText(value).replace(/\s+/g, " ").trim();
+const safeKeywords = (value) => Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+const getResponseList = (payload, keys = []) => {
+  if (Array.isArray(payload)) return payload;
+  if (!payload || typeof payload !== "object") return [];
+  if (Array.isArray(payload.data)) return payload.data;
+  for (const key of keys) {
+    if (Array.isArray(payload[key])) return payload[key];
+  }
+  return [];
+};
+
+const getApiErrorMessage = (error, fallback) => {
+  const message = error?.response?.data?.message || error?.message;
+  return message ? `${fallback}: ${message}` : fallback;
+};
+
+const normalizeKnowledgeItem = (item) => ({
+  ...item,
+  _id: item?._id || item?.id,
+  title: normalizeInlineText(item?.title),
+  content: normalizeInlineText(item?.content),
+  category: safeText(item?.category) || "general",
+  keywords: safeKeywords(item?.keywords).map(normalizeInlineText).filter(Boolean),
+  source: safeText(item?.source) || "manual",
+  isActive: item?.isActive !== false,
+});
+
+const splitKnowledgeTitle = (title) => {
+  const text = safeText(title).trim();
+  const match = text.match(/^\[([^\]]+)\]\s*(.+)$/);
+  if (!match) return { collection: "—", title: text || "Chưa có tiêu đề" };
+  return {
+    collection: match[1],
+    title: match[2] || text,
+  };
+};
+
+const normalizeDocument = (doc) => ({
+  ...doc,
+  _id: doc?._id || doc?.id,
+  fileName: safeText(doc?.fileName),
+  fileUrl: safeText(doc?.fileUrl),
+  status: safeText(doc?.status) || "pending",
+  fileSize: Number.isFinite(doc?.fileSize) ? doc.fileSize : Number.isFinite(doc?.size) ? doc.size : null,
+  uploadedBy: doc?.uploadedBy && typeof doc.uploadedBy === "object" ? doc.uploadedBy : null,
+  chunksCreated: Number.isFinite(doc?.chunksCreated) ? doc.chunksCreated : 0,
+  errorMessage: safeText(doc?.errorMessage),
+});
+
 function FileIcon({ name }) {
   const ext = name?.split(".").pop()?.toLowerCase();
   if (ext === "pdf")                        return <FileType2     className="h-4 w-4 text-red-500" />;
@@ -45,9 +97,12 @@ export default function AdminKnowledgePage() {
   // ── Knowledge entries state ──────────────────────────────────────
   const [items,          setItems]          = useState([]);
   const [loading,        setLoading]        = useState(true);
+  const [fetchError,     setFetchError]     = useState("");
   const [searchTerm,     setSearchTerm]     = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [sourceFilter,   setSourceFilter]   = useState("all");
+  const [statusFilter,   setStatusFilter]   = useState("all");
+  const [currentPage,    setCurrentPage]    = useState(1);
   const [previewItem,    setPreviewItem]    = useState(null);
   const [testQuery,      setTestQuery]      = useState("");
   const [testLoading,    setTestLoading]    = useState(false);
@@ -69,6 +124,7 @@ export default function AdminKnowledgePage() {
   const [documents,      setDocuments]      = useState([]);
 
   useEffect(() => { fetchKnowledge(); }, [categoryFilter, sourceFilter]);
+  useEffect(() => { setCurrentPage(1); }, [searchTerm, categoryFilter, sourceFilter, statusFilter]);
   useEffect(() => {
     fetchDocuments();
     const interval = setInterval(fetchDocuments, 5000);
@@ -77,20 +133,27 @@ export default function AdminKnowledgePage() {
 
   // ── API calls ───────────────────────────────────────────────────
   const fetchKnowledge = async () => {
+    setLoading(true);
+    setFetchError("");
     try {
       const params = new URLSearchParams();
       if (categoryFilter !== "all") params.append("category", categoryFilter);
       if (sourceFilter !== "all") params.append("source", sourceFilter);
-      const res = await axiosInstance.get(`/knowledge?${params.toString()}`);
-      setItems(res.data.data || []);
-    } catch { toast.error("Lỗi khi tải dữ liệu"); }
+      const queryString = params.toString();
+      const res = await axiosInstance.get(`/knowledge${queryString ? `?${queryString}` : ""}`);
+      setItems(getResponseList(res.data, ["items", "knowledge"]).map(normalizeKnowledgeItem));
+    } catch (error) {
+      const message = getApiErrorMessage(error, "Không thể tải dữ liệu kiến thức");
+      setFetchError(message);
+      toast.error(message);
+    }
     finally { setLoading(false); }
   };
 
   const fetchDocuments = async () => {
     try {
       const res = await axiosInstance.get("/knowledge/documents");
-      setDocuments(res.data.data || []);
+      setDocuments(getResponseList(res.data, ["documents"]).map(normalizeDocument));
     } catch { /* silent */ }
   };
 
@@ -136,8 +199,14 @@ export default function AdminKnowledgePage() {
   };
 
   const openEditDialog = (item) => {
-    setSelectedItem(item);
-    setFormData({ title: item.title, content: item.content, category: item.category, keywords: item.keywords.join(", ") });
+    const normalized = normalizeKnowledgeItem(item);
+    setSelectedItem(normalized);
+    setFormData({
+      title: normalized.title,
+      content: normalized.content,
+      category: normalized.category,
+      keywords: normalized.keywords.join(", "),
+    });
     setShowEditDialog(true);
   };
 
@@ -183,6 +252,18 @@ export default function AdminKnowledgePage() {
     } catch { toast.error("Xóa thất bại"); }
   };
 
+  const handleReindexDoc = async (id) => {
+    try {
+      await axiosInstance.post(`/knowledge/documents/${id}/reindex`);
+      toast.success("Đang re-index tài liệu");
+      fetchDocuments();
+      setTimeout(fetchDocuments, 3000);
+      setTimeout(fetchKnowledge, 8000);
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Re-index thất bại");
+    }
+  };
+
   const handleTestQuery = async () => {
     if (!testQuery.trim()) {
       toast.error("Vui lòng nhập câu hỏi cần kiểm thử");
@@ -200,14 +281,83 @@ export default function AdminKnowledgePage() {
   };
 
   // ── Derived ─────────────────────────────────────────────────────
-  const getCategoryLabel = (v) => categories.find((c) => c.value === v)?.label || v;
-  const filteredItems = items.filter((item) =>
-    item.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    item.content.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    item.keywords.some((k) => k.toLowerCase().includes(searchTerm.toLowerCase()))
+  const getCategoryLabel = (v) => categories.find((c) => c.value === v)?.label || safeText(v) || "general";
+  const normalizedItems = items.map(normalizeKnowledgeItem).filter((item) => item._id);
+  const normalizedDocuments = documents.map(normalizeDocument).filter((doc) => doc._id);
+  const collectionNames = Array.from(new Set(normalizedItems.map((item) => splitKnowledgeTitle(item.title).collection).filter(Boolean)));
+  const hasSingleCollection = collectionNames.length === 1;
+  const sharedCollection = hasSingleCollection ? collectionNames[0] : "";
+  const knowledgeTableColSpan = hasSingleCollection ? 5 : 6;
+  const documentByFileName = new Map(normalizedDocuments.map((doc) => [doc.fileName, doc]));
+  const hasDocumentFileSize = normalizedDocuments.some((doc) => Number.isFinite(doc.fileSize) && doc.fileSize > 0);
+  const hasDocumentUploader = normalizedDocuments.some((doc) => doc.uploadedBy?.fullName || doc.uploadedBy?.name || doc.uploadedBy?.email);
+  const formatFileSize = (bytes) => {
+    if (!Number.isFinite(bytes) || bytes <= 0) return "—";
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  };
+  const getUploaderLabel = (doc) => doc.uploadedBy?.fullName || doc.uploadedBy?.name || doc.uploadedBy?.email || "—";
+  const getTrainingState = (item) => {
+    if (item.embeddedAt || item.embeddingProvider || item.embeddingModel) return "indexed";
+    if (item.source?.startsWith("file:")) {
+      const fileName = item.source.replace(/^file:/, "");
+      const doc = documentByFileName.get(fileName);
+      if (doc?.status === "failed") return "failed";
+      if (doc?.status === "pending" || doc?.status === "processing") return "training";
+      if (doc?.status === "completed") return "indexed";
+    }
+    return "unknown";
+  };
+  const getTrainingBadge = (state) => {
+    const config = {
+      indexed:  { label: "Đã học",    className: "border-blue-200 bg-blue-50 text-blue-700",       icon: CheckCircle2 },
+      training: { label: "Đang học",  className: "border-amber-200 bg-amber-50 text-amber-700",    icon: Loader2 },
+      failed:   { label: "Lỗi",       className: "border-red-200 bg-red-50 text-red-700",          icon: XCircle },
+      unknown:  { label: "Chưa rõ",   className: "border-slate-200 bg-slate-50 text-slate-600",    icon: Clock },
+    }[state] || {};
+    const Icon = config.icon || Clock;
+    return (
+      <Badge variant="outline" className={`gap-1.5 whitespace-nowrap ${config.className || ""}`}>
+        <Icon className={`h-3.5 w-3.5 ${state === "training" ? "animate-spin" : ""}`} />
+        {config.label || "Chưa rõ"}
+      </Badge>
+    );
+  };
+  const getStatusBadge = (item) => (
+    <button
+      type="button"
+      className={`inline-flex rounded-full border px-3 py-1 text-sm font-semibold transition hover:shadow-sm ${
+        item.isActive
+          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+          : "border-rose-200 bg-rose-50 text-rose-700"
+      }`}
+      onClick={() => toggleItemStatus(item)}
+    >
+      {item.isActive ? "Hoạt động" : "Tạm tắt"}
+    </button>
   );
-  const manualCount = items.filter((i) => !i.source || i.source === "manual").length;
-  const fileCount   = items.filter((i) => i.source?.startsWith("file:")).length;
+  const searchText = searchTerm.trim().toLowerCase();
+  const filteredItems = normalizedItems.filter((item) => {
+    if (statusFilter === "active" && !item.isActive) return false;
+    if (statusFilter === "inactive" && item.isActive) return false;
+    if (!searchText) return true;
+    const displayTitle = splitKnowledgeTitle(item.title);
+    return (
+      item.title.toLowerCase().includes(searchText) ||
+      displayTitle.collection.toLowerCase().includes(searchText) ||
+      displayTitle.title.toLowerCase().includes(searchText) ||
+      item.content.toLowerCase().includes(searchText) ||
+      item.keywords.some((keyword) => keyword.toLowerCase().includes(searchText))
+    );
+  });
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const pageStart = filteredItems.length === 0 ? 0 : (safeCurrentPage - 1) * pageSize + 1;
+  const pageEnd = Math.min(safeCurrentPage * pageSize, filteredItems.length);
+  const paginatedItems = filteredItems.slice((safeCurrentPage - 1) * pageSize, safeCurrentPage * pageSize);
+  const manualCount = normalizedItems.filter((i) => !i.source || i.source === "manual").length;
+  const fileCount   = normalizedItems.filter((i) => i.source.startsWith("file:")).length;
 
   // ── Shared form fields ───────────────────────────────────────────
   const KnowledgeFormFields = ({ idPrefix = "" }) => (
@@ -255,7 +405,7 @@ export default function AdminKnowledgePage() {
         }}>
           <DialogTrigger asChild>
             <Button onClick={() => { resetForm(); setUploadFile(null); setAddMode("manual"); }}>
-              <Plus className="mr-2 h-4 w-4" />Thêm mục mới
+              <Plus className="mr-2 h-4 w-4" />Thêm kiến thức mới
             </Button>
           </DialogTrigger>
           <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
@@ -357,10 +507,28 @@ export default function AdminKnowledgePage() {
         )}
       />
 
+      {fetchError && (
+        <Card className="border-destructive/30 bg-destructive/5">
+          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex gap-3">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
+              <div>
+                <p className="font-medium text-destructive">Không tải được dữ liệu kiến thức</p>
+                <p className="text-sm text-muted-foreground">{fetchError}</p>
+              </div>
+            </div>
+            <Button variant="outline" onClick={fetchKnowledge} disabled={loading}>
+              <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              Thử lại
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Stats */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <AdminStatCard title="Tổng mục" value={items.length} description="nguồn tri thức" icon={Database} />
-        <AdminStatCard title="Đang hoạt động" value={items.filter((i) => i.isActive).length} description="đang dùng cho chatbot" icon={FileText} color="text-emerald-600" tone="bg-emerald-50" />
+        <AdminStatCard title="Tổng mục" value={normalizedItems.length} description="nguồn tri thức" icon={Database} />
+        <AdminStatCard title="Đang hoạt động" value={normalizedItems.filter((i) => i.isActive).length} description="đang dùng cho chatbot" icon={FileText} color="text-emerald-600" tone="bg-emerald-50" />
         <AdminStatCard title="Thủ công" value={manualCount} description="mục nhập trực tiếp" icon={BookOpen} color="text-amber-600" tone="bg-amber-50" />
         <AdminStatCard title="Từ file" value={fileCount} description="mục nhập từ tài liệu" icon={Upload} color="text-blue-600" tone="bg-blue-50" />
       </div>
@@ -424,34 +592,176 @@ export default function AdminKnowledgePage() {
       <Card className="soft-card">
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Database className="h-5 w-5" />Danh sách kiến thức</CardTitle>
-          <CardDescription>Dữ liệu sẽ được sử dụng bởi chatbot RAG để trả lời câu hỏi</CardDescription>
+          <CardDescription>
+            Dữ liệu sẽ được sử dụng bởi chatbot RAG để trả lời câu hỏi
+            {sharedCollection && (
+              <span className="ml-2 inline-flex max-w-[260px] align-middle text-xs font-medium text-muted-foreground">
+                Bộ sưu tập: <span className="ml-1 truncate" title={sharedCollection}>{sharedCollection}</span>
+              </span>
+            )}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {/* Filters */}
-          <AdminToolbar className="mb-7">
+          <AdminToolbar
+            className="mb-7"
+            contentClassName="!grid gap-3 p-4 sm:!grid sm:p-5 lg:grid-cols-[minmax(260px,1fr)_170px_170px_170px]"
+          >
             <AdminSearchBox
+              className="min-w-0"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Tìm kiếm theo tiêu đề, nội dung, từ khóa..."
             />
             <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-              <SelectTrigger className="w-full sm:w-[180px]"><SelectValue placeholder="Lọc danh mục" /></SelectTrigger>
+              <SelectTrigger className="w-full"><SelectValue placeholder="Lọc danh mục" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Tất cả</SelectItem>
                 {categories.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
               </SelectContent>
             </Select>
             <Select value={sourceFilter} onValueChange={setSourceFilter}>
-              <SelectTrigger className="w-full sm:w-[180px]"><SelectValue placeholder="Lọc nguồn" /></SelectTrigger>
+              <SelectTrigger className="w-full"><SelectValue placeholder="Lọc nguồn" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Tất cả nguồn</SelectItem>
                 <SelectItem value="manual">Nhập thủ công</SelectItem>
                 <SelectItem value="file">File upload</SelectItem>
               </SelectContent>
             </Select>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-full"><SelectValue placeholder="Trạng thái" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Tất cả trạng thái</SelectItem>
+                <SelectItem value="active">Hoạt động</SelectItem>
+                <SelectItem value="inactive">Tạm tắt</SelectItem>
+              </SelectContent>
+            </Select>
           </AdminToolbar>
 
           <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+            <Table className="table-fixed">
+              <colgroup>
+                {!hasSingleCollection && <col style={{ width: "9rem" }} />}
+                <col style={{ width: hasSingleCollection ? "54%" : "44%" }} />
+                <col style={{ width: "6.75rem" }} />
+                <col style={{ width: "10.5rem" }} />
+                <col style={{ width: "7.75rem" }} />
+                <col style={{ width: "7.25rem" }} />
+              </colgroup>
+              <TableHeader>
+                <TableRow>
+                  {!hasSingleCollection && <TableHead className="align-middle px-5">Bộ sưu tập</TableHead>}
+                  <TableHead className="align-middle px-5">Nội dung</TableHead>
+                  <TableHead className="align-middle px-5">Nguồn</TableHead>
+                  <TableHead className="align-middle px-5">Danh mục</TableHead>
+                  <TableHead className="align-middle px-5">Trạng thái</TableHead>
+                  <TableHead className="align-middle px-5 text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredItems.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={knowledgeTableColSpan} className="px-5 py-12">
+                      <div className="flex flex-col items-center justify-center gap-2 text-center">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                          <Search className="h-5 w-5" />
+                        </div>
+                        <p className="font-semibold text-foreground">Không tìm thấy dữ liệu</p>
+                        <p className="max-w-sm text-sm text-muted-foreground">
+                          Thử thay đổi từ khóa tìm kiếm hoặc đặt lại bộ lọc để xem thêm kết quả.
+                        </p>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : paginatedItems.map((item) => {
+                  const isFromFile = item.source?.startsWith("file:");
+                  const titleParts = splitKnowledgeTitle(item.title);
+                  return (
+                    <TableRow key={item._id} className="hover:bg-muted/40">
+                      {!hasSingleCollection && (
+                      <TableCell className="align-middle px-5 py-4">
+                        <Badge
+                          variant="secondary"
+                          className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-xs"
+                          title={titleParts.collection}
+                        >
+                          {titleParts.collection}
+                        </Badge>
+                      </TableCell>
+                      )}
+                      <TableCell className="min-w-0 align-middle px-5 py-4">
+                        <div className="min-w-0 space-y-1.5">
+                          <p className="overflow-hidden text-ellipsis whitespace-nowrap text-[15px] font-bold leading-6 text-foreground" title={titleParts.title}>
+                            {titleParts.title}
+                          </p>
+                          <p className="line-clamp-2 text-sm leading-5 text-muted-foreground" title={item.content}>
+                            {item.content}
+                          </p>
+                        </div>
+                      </TableCell>
+                      <TableCell className="align-middle px-5 py-4">
+                        {isFromFile
+                          ? <Badge variant="secondary" className="gap-1 text-xs"><Upload className="h-3 w-3" />File</Badge>
+                          : <Badge variant="outline" className="gap-1 text-xs"><BookOpen className="h-3 w-3" />Thủ công</Badge>}
+                      </TableCell>
+                      <TableCell className="align-middle px-5 py-4">
+                        <Badge variant="outline" className="inline-flex w-fit" title={getCategoryLabel(item.category)}>
+                          {getCategoryLabel(item.category)}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="align-middle px-5 py-4">{getStatusBadge(item)}</TableCell>
+                      <TableCell className="align-middle px-5 py-4">
+                        <div className="flex justify-end gap-2">
+                          <Button variant="ghost" size="icon" className="h-9 w-9" title="Xem nội dung" onClick={() => setPreviewItem(normalizeKnowledgeItem(item))}>
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                          {!isFromFile && (
+                            <Button variant="ghost" size="icon" className="h-9 w-9" title="Chỉnh sửa" onClick={() => openEditDialog(item)}>
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-9 w-9 text-rose-500 hover:bg-rose-50 hover:text-rose-700"
+                            title="Xóa"
+                            onClick={() => handleDeleteItem(item._id)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+          <div className="mt-4 flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <span>Đang hiển thị {pageStart}-{pageEnd} / {filteredItems.length} mục</span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={safeCurrentPage <= 1}
+                onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+              >
+                <ChevronLeft className="mr-1 h-4 w-4" />
+                Trước
+              </Button>
+              <span className="min-w-20 text-center font-medium text-foreground">{safeCurrentPage} / {totalPages}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={safeCurrentPage >= totalPages}
+                onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+              >
+                Sau
+                <ChevronRight className="ml-1 h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+          <div className="hidden">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -496,7 +806,7 @@ export default function AdminKnowledgePage() {
                       </TableCell>
                       <TableCell>
                         <div className="flex justify-end gap-1">
-                          <Button variant="ghost" size="icon" onClick={() => setPreviewItem(item)}><Eye className="h-4 w-4" /></Button>
+                          <Button variant="ghost" size="icon" onClick={() => setPreviewItem(normalizeKnowledgeItem(item))}><Eye className="h-4 w-4" /></Button>
                           {!isFromFile && (
                             <Button variant="ghost" size="icon" onClick={() => openEditDialog(item)}><Pencil className="h-4 w-4" /></Button>
                           )}
@@ -514,39 +824,41 @@ export default function AdminKnowledgePage() {
       </Card>
 
       {/* Uploaded documents status card */}
-      {documents.length > 0 && (
+      {normalizedDocuments.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Upload className="h-4 w-4" />Tài liệu đã upload ({documents.length})
+              <Upload className="h-4 w-4" />Tài liệu đã upload ({normalizedDocuments.length})
             </CardTitle>
             <CardDescription>Trạng thái xử lý file vào knowledge base</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="rounded-md border">
+            <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Tên file</TableHead>
-                    <TableHead>Trạng thái</TableHead>
-                    <TableHead>Số đoạn tạo ra</TableHead>
-                    <TableHead>Ngày upload</TableHead>
-                    <TableHead className="text-right">Thao tác</TableHead>
+                    <TableHead className="px-4">Tên file</TableHead>
+                    <TableHead className="px-4">Trạng thái</TableHead>
+                    <TableHead className="px-4">Số đoạn tạo ra</TableHead>
+                    {hasDocumentFileSize && <TableHead className="px-4">Kích thước</TableHead>}
+                    {hasDocumentUploader && <TableHead className="px-4">Người upload</TableHead>}
+                    <TableHead className="px-4">Ngày upload</TableHead>
+                    <TableHead className="px-4 text-right">Thao tác</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {documents.map((doc) => {
+                  {normalizedDocuments.map((doc) => {
                     const s = STATUS_CONFIG[doc.status] || STATUS_CONFIG.pending;
                     const StatusIcon = s.icon;
                     return (
                       <TableRow key={doc._id}>
-                        <TableCell>
+                        <TableCell className="px-4 py-4">
                           <div className="flex items-center gap-2">
                             <FileIcon name={doc.fileName} />
                             <span className="font-medium text-sm">{doc.fileName}</span>
                           </div>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="px-4 py-4">
                           <div className="flex flex-col gap-0.5">
                             <div className="flex items-center gap-1.5 text-sm">
                               <StatusIcon className={`h-4 w-4 ${s.cls}`} />
@@ -559,17 +871,37 @@ export default function AdminKnowledgePage() {
                             )}
                           </div>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="px-4 py-4">
                           {doc.chunksCreated > 0
                             ? <Badge variant="secondary">{doc.chunksCreated} đoạn</Badge>
                             : <span className="text-muted-foreground text-sm">—</span>}
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
+                        {hasDocumentFileSize && (
+                          <TableCell className="px-4 py-4 text-sm text-muted-foreground">
+                            {formatFileSize(doc.fileSize)}
+                          </TableCell>
+                        )}
+                        {hasDocumentUploader && (
+                          <TableCell className="px-4 py-4 text-sm text-muted-foreground">
+                            {getUploaderLabel(doc)}
+                          </TableCell>
+                        )}
+                        <TableCell className="px-4 py-4 text-sm text-muted-foreground">
                           {new Date(doc.createdAt).toLocaleDateString("vi-VN")}
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="px-4 py-4 text-right">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-9 w-9 text-blue-600 hover:bg-blue-50 hover:text-blue-700"
+                            title="Re-index"
+                            disabled={doc.status === "processing"}
+                            onClick={() => handleReindexDoc(doc._id)}
+                          >
+                            <RefreshCw className={`h-4 w-4 ${doc.status === "processing" ? "animate-spin" : ""}`} />
+                          </Button>
                           <Button variant="ghost" size="icon"
-                            className="text-muted-foreground hover:text-destructive"
+                            className="h-9 w-9 text-rose-500 hover:bg-rose-50 hover:text-rose-700"
                             onClick={() => handleDeleteDoc(doc._id, doc.fileName)}>
                             <Trash2 className="h-4 w-4" />
                           </Button>

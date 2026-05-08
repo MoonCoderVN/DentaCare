@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import {
-  Card, CardContent,
+  Card, CardContent, CardDescription, CardHeader, CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -139,6 +139,19 @@ export default function AdminUsersPage() {
         <AdminStatCard title="Bị khóa" value={counts.locked} icon={Lock} color="text-orange-600" tone="bg-orange-50" />
       </div>
 
+      <Card className="soft-card">
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Users className="h-5 w-5" />
+                Danh sách người dùng
+              </CardTitle>
+              <CardDescription>Tổng cộng {filtered.length} / {users.length} người dùng</CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
       <AdminToolbar className="mb-7">
         <AdminSearchBox
           placeholder="Tìm kiếm theo tên hoặc email..."
@@ -157,10 +170,6 @@ export default function AdminUsersPage() {
           </SelectContent>
         </Select>
       </AdminToolbar>
-
-      {/* Table */}
-      <Card className="soft-card overflow-hidden rounded-xl border bg-card shadow-sm">
-        <CardContent className="p-0">
           {loading ? (
             <AdminLoadingState label="Đang tải người dùng..." />
           ) : filtered.length === 0 ? (
@@ -170,7 +179,7 @@ export default function AdminUsersPage() {
             </div>
           ) : (
             <>
-            <div className="hidden overflow-hidden md:block">
+            <div className="hidden overflow-hidden rounded-xl border bg-card shadow-sm md:block">
               <Table>
               <TableHeader>
                 <TableRow>
@@ -187,26 +196,26 @@ export default function AdminUsersPage() {
                   const isSelf = u._id === currentUser?._id;
                   return (
                     <TableRow key={u._id} className="hover:bg-muted/40">
-                      <TableCell className="py-4 font-medium">
+                      <TableCell className="py-5 font-medium">
                         {u.fullName || "—"}
                         {isSelf && (
                           <span className="ml-2 text-xs text-muted-foreground">(bạn)</span>
                         )}
                       </TableCell>
-                      <TableCell className="py-4 text-muted-foreground">{u.email}</TableCell>
-                      <TableCell className="py-4">
+                      <TableCell className="py-5 text-muted-foreground">{u.email}</TableCell>
+                      <TableCell className="py-5">
                         <Badge variant="outline" className={roleConf.className}>
                           {roleConf.label}
                         </Badge>
                       </TableCell>
-                      <TableCell className="py-4">
+                      <TableCell className="py-5">
                         <span
                           className={u.isActive ? 'badge-status-completed' : 'badge-status-cancelled'}
                         >
                           {u.isActive ? "Hoạt động" : "Bị khóa"}
                         </span>
                       </TableCell>
-                      <TableCell className="py-4 text-right">
+                      <TableCell className="py-5 pr-4 text-right">
                         <Button
                           variant={u.isActive ? "outline" : "default"}
                           size="sm"
@@ -228,7 +237,7 @@ export default function AdminUsersPage() {
               </TableBody>
               </Table>
             </div>
-            <div className="grid gap-3 p-4 md:hidden">
+            <div className="grid gap-3 md:hidden">
               {filtered.map((u) => {
                 const roleConf = ROLE_CONFIG[u.role] || ROLE_CONFIG.patient;
                 const isSelf = u._id === currentUser?._id;

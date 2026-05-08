@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  ArrowRight,
   Award,
   Calendar,
   CheckCircle,
@@ -16,11 +17,30 @@ import {
 import Navbar from "../../components/layout/Navbar";
 import axiosInstance from "../../services/axiosInstance";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeEvent";
-import UserAvatar from "../../components/common/UserAvatar";
 import { getUploadUrl } from "../../utils/getUploadUrl";
 
-const heroBackground =
-  "https://images.unsplash.com/photo-1629909613654-28e377c37b09?q=80&w=2070&auto=format&fit=crop";
+const heroSlides = [
+  {
+    image: "https://images.unsplash.com/photo-1629909613654-28e377c37b09?q=80&w=2070&auto=format&fit=crop",
+    alt: "Phòng điều trị nha khoa hiện đại",
+    position: "center",
+  },
+  {
+    image: "https://images.unsplash.com/photo-1606811971618-4486d14f3f99?q=80&w=2070&auto=format&fit=crop",
+    alt: "Bác sĩ nha khoa tư vấn cho bệnh nhân",
+    position: "center",
+  },
+  {
+    image: "https://images.unsplash.com/photo-1609840114035-3c981b782dfe?q=80&w=2070&auto=format&fit=crop",
+    alt: "Nụ cười sau chăm sóc nha khoa",
+    position: "center",
+  },
+  {
+    image: "https://images.unsplash.com/photo-1588776814546-1ffcf47267a5?q=80&w=2070&auto=format&fit=crop",
+    alt: "Thiết bị và ghế nha khoa",
+    position: "center",
+  },
+];
 
 const fallbackClinic = {
   clinicName: "DentaCare",
@@ -137,20 +157,61 @@ const getServiceIcon = (service) => {
   return CheckCircle;
 };
 
+const getServiceTagline = (service) => {
+  const searchable = `${service.name || ""} ${service.category || ""}`.toLowerCase();
+  if (searchable.includes("implant")) return "Giải pháp tiên tiến cho người mất răng";
+  if (searchable.includes("niềng") || searchable.includes("chỉnh") || searchable.includes("nieng") || searchable.includes("chinh")) {
+    return "Lấy lại nụ cười thẳng đều, chuẩn khớp cắn";
+  }
+  if (
+    searchable.includes("thẩm mỹ") ||
+    searchable.includes("tham my") ||
+    searchable.includes("tẩy") ||
+    searchable.includes("trắng") ||
+    searchable.includes("tay") ||
+    searchable.includes("trang") ||
+    searchable.includes("sứ") ||
+    searchable.includes("su")
+  ) {
+    return "Khắc phục khiếm khuyết của răng và nướu";
+  }
+  if (searchable.includes("trẻ em") || searchable.includes("tre em") || searchable.includes("nhi")) {
+    return "Chăm sóc nhẹ nhàng cho nụ cười đầu đời";
+  }
+  if (
+    searchable.includes("tổng quát") ||
+    searchable.includes("tong quat") ||
+    searchable.includes("khám") ||
+    searchable.includes("kham") ||
+    searchable.includes("trám") ||
+    searchable.includes("tram") ||
+    searchable.includes("tủy") ||
+    searchable.includes("tuy") ||
+    searchable.includes("cạo vôi") ||
+    searchable.includes("cao voi")
+  ) {
+    return "Chẩn đoán và điều trị kịp thời bệnh lý răng miệng";
+  }
+  return "Chăm sóc chuyên sâu cho nụ cười khỏe đẹp";
+};
+
 const normalizeService = (service) => ({
   title: service.name || "Dịch vụ nha khoa",
   description:
     service.description ||
     "Dịch vụ nha khoa chất lượng cao được thực hiện bởi đội ngũ chuyên nghiệp.",
   price: formatPrice(service.price),
+  tagline: getServiceTagline(service),
   icon: getServiceIcon(service),
   image: typeof service.image === "string" ? service.image.trim() : "",
   updatedAt: service.updatedAt,
 });
 
 const ServiceIconFallback = ({ service }) => (
-  <div className="mx-8 mt-8 flex h-12 w-12 items-center justify-center rounded-lg bg-sky-50 text-primary transition-all duration-300 group-hover:scale-110 group-hover:bg-primary group-hover:text-white group-hover:shadow-lg group-hover:shadow-primary/25 motion-reduce:transform-none">
-    <service.icon className="h-6 w-6 transition-transform duration-300 group-hover:rotate-3 motion-reduce:transform-none" />
+  <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.95),transparent_28%),linear-gradient(135deg,rgba(26,158,172,0.16),rgba(15,99,114,0.78))] text-white">
+    <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-white/35 bg-white/18 shadow-2xl shadow-cyan-950/20 backdrop-blur-sm">
+      <service.icon className="h-8 w-8" />
+    </div>
   </div>
 );
 
@@ -159,27 +220,38 @@ const LandingServiceCard = ({ service }) => {
   const serviceImage = !imageFailed ? getUploadUrl(service.image, service.updatedAt) : "";
 
   return (
-    <div className="group overflow-hidden rounded-2xl border border-slate-100 bg-white transition-all duration-300 hover:-translate-y-2 hover:border-primary/40 hover:shadow-2xl hover:shadow-primary/10 focus-within:border-primary/40 focus-within:shadow-xl motion-reduce:transform-none motion-reduce:transition-none">
-      {serviceImage ? (
-        <img
-          src={serviceImage}
-          alt={service.title}
-          className="h-36 w-full object-cover transition-transform duration-300 group-hover:scale-105 motion-reduce:transform-none"
-          onError={() => setImageFailed(true)}
-        />
-      ) : (
-        <ServiceIconFallback service={service} />
-      )}
-      <div className="p-8">
-        <h3 className="mb-3 text-lg font-bold text-slate-900">
-          {service.title}
-        </h3>
-        <p className="mb-6 text-sm leading-relaxed text-slate-500">
-          {service.description}
-        </p>
-        <div className="font-bold text-primary">{service.price}</div>
+    <article className="group flex min-h-[560px] flex-col rounded-[28px] border border-slate-200/80 bg-white p-5 shadow-sm transition-all duration-500 hover:-translate-y-1 hover:border-primary/20 hover:shadow-2xl hover:shadow-primary/10 focus-within:shadow-2xl focus-within:shadow-primary/10 motion-reduce:transform-none motion-reduce:transition-none">
+      <div className="relative aspect-[16/10] overflow-visible">
+        <div className="h-full overflow-hidden rounded-2xl bg-slate-100">
+          {serviceImage ? (
+            <img
+              src={serviceImage}
+              alt={service.title}
+              className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105 motion-reduce:transform-none"
+              onError={() => setImageFailed(true)}
+            />
+          ) : (
+            <ServiceIconFallback service={service} />
+          )}
+        </div>
+        <div className="absolute -bottom-6 right-5 flex h-14 w-14 items-center justify-center rounded-full border-[6px] border-white bg-white text-primary shadow-lg shadow-slate-900/10">
+          <service.icon className="h-7 w-7 transition-transform duration-500 group-hover:scale-110 motion-reduce:transform-none" />
+        </div>
       </div>
-    </div>
+      <div className="flex flex-1 flex-col pt-10">
+        <h3 className="line-clamp-2 text-[1.65rem] font-bold leading-tight text-slate-900 md:text-3xl">{service.title}</h3>
+        <p className="mt-3 line-clamp-2 text-base font-semibold leading-6 text-primary">
+          {service.tagline}
+        </p>
+        <p className="mt-3 line-clamp-5 text-[15px] leading-7 text-slate-600">{service.description}</p>
+        <Link
+          to="/services"
+          className="mt-auto inline-flex w-fit items-center justify-center rounded-full border border-primary px-6 py-3 text-sm font-bold text-primary transition-all duration-300 hover:bg-primary hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+        >
+          Tìm hiểu thêm
+        </Link>
+      </div>
+    </article>
   );
 };
 
@@ -206,12 +278,70 @@ const normalizeDoctor = (doctor) => {
     email: doctor.userId?.email || doctor.email || "",
     updatedAt: doctor.userId?.updatedAt || doctor.updatedAt,
     specialty: doctor.specialization || doctor.specialty || "Nha khoa tổng quát",
+    bio:
+      doctor.bio ||
+      "Bác sĩ DentaCare ưu tiên tư vấn rõ ràng, điều trị nhẹ nhàng và đồng hành sát sao cùng bệnh nhân.",
+    services: Array.isArray(doctor.services) ? doctor.services : [],
     experience:
       Number.isFinite(experience) && experience > 0
         ? `${experience} năm kinh nghiệm`
         : "Đang cập nhật kinh nghiệm",
     rating: Number.isFinite(rating) ? rating.toFixed(1) : "5.0",
   };
+};
+
+const LandingDoctorCard = ({ doctor }) => {
+  const [imageFailed, setImageFailed] = useState(false);
+  const doctorImage = !imageFailed ? getUploadUrl(doctor.avatar, doctor.updatedAt) : "";
+  const content = (
+    <article className="group relative min-h-[430px] overflow-hidden rounded-[30px] bg-slate-900 text-white shadow-sm transition-all duration-500 hover:-translate-y-1 hover:shadow-2xl hover:shadow-primary/15 focus-within:shadow-2xl focus-within:shadow-primary/15 motion-reduce:transform-none motion-reduce:transition-none">
+      {doctorImage ? (
+        <img
+          src={doctorImage}
+          alt={doctor.name}
+          className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-110 motion-reduce:transform-none"
+          onError={() => setImageFailed(true)}
+        />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.22),transparent_28%),linear-gradient(135deg,#1597a8,#0f3f4a)]">
+          <div className="flex h-28 w-28 items-center justify-center rounded-full border border-white/35 bg-white/18 text-5xl font-bold shadow-2xl shadow-cyan-950/20 backdrop-blur-sm">
+            {doctor.initial}
+          </div>
+        </div>
+      )}
+      <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/45 to-transparent transition-colors duration-500 group-hover:from-slate-950 group-hover:via-slate-950/62" />
+
+      <div className="absolute inset-x-0 bottom-0 p-6">
+        <div className="transition-transform duration-500 group-hover:-translate-y-2 motion-reduce:transform-none">
+          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-white/62">{doctor.specialty}</p>
+          <h3 className="mt-2 text-2xl font-bold leading-tight">{doctor.name}</h3>
+        </div>
+
+        <div className="grid max-h-0 gap-4 overflow-hidden opacity-0 transition-all duration-500 group-hover:mt-5 group-hover:max-h-64 group-hover:opacity-100 group-focus-within:mt-5 group-focus-within:max-h-64 group-focus-within:opacity-100">
+          <p className="line-clamp-3 text-sm leading-6 text-white/76">{doctor.bio}</p>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="rounded-full bg-white/14 px-3 py-1 text-white/86 backdrop-blur-sm">{doctor.experience}</span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/14 px-3 py-1 text-white/86 backdrop-blur-sm">
+              <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-400" />
+              {doctor.rating}
+            </span>
+          </div>
+          {doctor.id && (
+            <span className="inline-flex w-fit items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-bold text-primary shadow-lg shadow-black/10">
+              Xem hồ sơ
+              <ArrowRight className="h-4 w-4" />
+            </span>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+
+  return doctor.id ? (
+    <Link to={`/doctors/${doctor.id}`} className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-4">
+      {content}
+    </Link>
+  ) : content;
 };
 
 const normalizeClinicSettings = (settings) => ({
@@ -233,6 +363,7 @@ const getPhoneHref = (phone) => {
 const getWorkingHours = (clinic) => `${clinic.openTime} - ${clinic.closeTime}`;
 
 const LandingPage = () => {
+  const [activeHeroSlide, setActiveHeroSlide] = useState(0);
   const [landingServices, setLandingServices] = useState(fallbackServices);
   const [landingDoctors, setLandingDoctors] = useState(fallbackDoctors);
   const [clinicInfo, setClinicInfo] = useState(fallbackClinic);
@@ -249,6 +380,17 @@ const LandingPage = () => {
     if (!hash) return;
 
     window.setTimeout(() => scrollTo(hash), 100);
+  }, []);
+
+  useEffect(() => {
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (reduceMotion || heroSlides.length < 2) return undefined;
+
+    const interval = window.setInterval(() => {
+      setActiveHeroSlide((current) => (current + 1) % heroSlides.length);
+    }, 5500);
+
+    return () => window.clearInterval(interval);
   }, []);
 
   useEffect(() => {
@@ -272,7 +414,7 @@ const LandingPage = () => {
 
         const activeServiceItems = serviceItems.filter((service) => service?.isActive !== false);
         const activeServices = activeServiceItems
-          .slice(0, 4)
+          .slice(0, 6)
           .map(normalizeService);
         const nextFooterServices = activeServiceItems
           .slice(0, 5)
@@ -281,7 +423,7 @@ const LandingPage = () => {
 
         const activeDoctors = doctorItems
           .filter((doctor) => doctor?.userId?.isActive !== false)
-          .slice(0, 3)
+          .slice(0, 4)
           .map(normalizeDoctor);
 
         setClinicInfo(normalizeClinicSettings(rawSettings));
@@ -316,13 +458,26 @@ const LandingPage = () => {
       <main>
         <section
           className="relative flex min-h-[520px] items-center overflow-hidden py-14 text-white"
-          style={{
-            backgroundImage: `linear-gradient(rgba(15, 23, 42, 0.8), rgba(15, 23, 42, 0.8)), url(${heroBackground})`,
-            backgroundPosition: "center",
-            backgroundSize: "cover",
-          }}
         >
-          <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="absolute inset-0" aria-hidden="true">
+            {heroSlides.map((slide, index) => (
+              <img
+                key={slide.image}
+                src={slide.image}
+                alt=""
+                className={`absolute inset-0 h-full w-full object-cover transition-all duration-1000 ease-out ${
+                  index === activeHeroSlide
+                    ? "scale-100 opacity-100"
+                    : "scale-105 opacity-0"
+                }`}
+                style={{ objectPosition: slide.position }}
+              />
+            ))}
+            <div className="absolute inset-0 bg-slate-950/72" />
+            <div className="absolute inset-0 bg-gradient-to-r from-slate-950/82 via-slate-950/50 to-slate-950/18" />
+          </div>
+
+          <div className="relative z-10 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl">
               <h1 className="mb-6 text-4xl font-bold leading-tight text-white md:text-6xl">
                 Chăm sóc sức khỏe răng miệng{" "}
@@ -363,39 +518,58 @@ const LandingPage = () => {
                 ))}
               </div>
             </div>
+
+            <div className="mt-8 flex items-center gap-2" aria-label="Chọn ảnh giới thiệu">
+              {heroSlides.map((slide, index) => (
+                <button
+                  key={slide.image}
+                  type="button"
+                  onClick={() => setActiveHeroSlide(index)}
+                  aria-label={`Xem ảnh ${index + 1}: ${slide.alt}`}
+                  aria-current={index === activeHeroSlide ? "true" : undefined}
+                  className={`h-2.5 rounded-full transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 ${
+                    index === activeHeroSlide ? "w-9 bg-primary" : "w-2.5 bg-white/50 hover:bg-white/80"
+                  }`}
+                />
+              ))}
+            </div>
           </div>
         </section>
 
-        <section id="services" className="scroll-mt-20 bg-white py-14">
+        <section id="services" className="scroll-mt-20 bg-white py-20 lg:py-24">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="mb-8 text-center">
-              <h2 className="mb-4 text-3xl font-bold text-slate-900">
-                Dịch vụ của chúng tôi
-              </h2>
-              <p className="mx-auto max-w-2xl text-slate-500">
+            <div className="mb-12 grid gap-6 lg:grid-cols-[0.9fr_1.1fr] lg:items-end">
+              <div>
+                <p className="text-sm font-bold uppercase tracking-[0.24em] text-primary">Dịch vụ chuyên sâu</p>
+                <h2 className="mt-3 text-3xl font-bold leading-tight text-slate-900 md:text-5xl">
+                  Chăm sóc răng miệng theo từng nhu cầu điều trị.
+                </h2>
+              </div>
+              <p className="max-w-2xl text-base leading-8 text-slate-500 lg:ml-auto">
                 {clinicInfo.clinicName} cung cấp đa dạng dịch vụ nha khoa từ khám tổng quát
-                đến các dịch vụ thẩm mỹ và phẫu thuật chuyên sâu.
+                đến thẩm mỹ nụ cười và các điều trị chuyên sâu, với quy trình rõ ràng và đội ngũ bác sĩ phù hợp từng chuyên khoa.
               </p>
             </div>
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-7 md:grid-cols-2 lg:grid-cols-3">
               {landingServices.map((service) => (
                 <LandingServiceCard key={service.title} service={service} />
               ))}
             </div>
-            <div className="mt-8 text-center">
+            <div className="mt-10 text-center">
               <Link
                 to="/services"
-                className="inline-flex items-center rounded-lg border border-primary/20 px-5 py-3 font-semibold text-primary transition hover:bg-primary hover:text-white"
+                className="inline-flex items-center gap-2 rounded-full border border-primary/20 px-6 py-3 font-semibold text-primary transition hover:bg-primary hover:text-white"
               >
                 Xem tất cả dịch vụ
+                <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
           </div>
         </section>
 
-        <section className="py-14" style={{ background: "var(--surface-subtle)" }}>
+        <section className="py-20 lg:py-24" style={{ background: "var(--surface-subtle)" }}>
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="mb-8 text-center">
+            <div className="mb-12 text-center">
               <h2 className="mb-4 text-3xl font-bold text-slate-900">
                 Tại sao chọn DentaCare?
               </h2>
@@ -425,56 +599,33 @@ const LandingPage = () => {
           </div>
         </section>
 
-        <section id="doctors" className="scroll-mt-20 bg-white py-14">
+        <section id="doctors" className="scroll-mt-20 bg-white py-20 lg:py-24">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="mb-8 text-center">
-              <h2 className="mb-4 text-3xl font-bold text-slate-900">
-                Đội ngũ bác sĩ
-              </h2>
-              <p className="mx-auto max-w-2xl text-slate-500">
-                Đội ngũ bác sĩ giàu kinh nghiệm, tận tâm với bệnh nhân.
+            <div className="mb-12 grid gap-6 lg:grid-cols-[1fr_0.9fr] lg:items-end">
+              <div>
+                <p className="text-sm font-bold uppercase tracking-[0.24em] text-primary">Ngôi nhà chuyên gia</p>
+                <h2 className="mt-3 text-3xl font-bold leading-tight text-slate-900 md:text-5xl">
+                  Đội ngũ bác sĩ đồng hành trong từng kế hoạch điều trị.
+                </h2>
+              </div>
+              <p className="max-w-xl text-base leading-8 text-slate-500 lg:ml-auto">
+                Đội ngũ bác sĩ DentaCare luôn đồng hành cùng bạn trong từng bước chăm sóc răng miệng, từ tư vấn ban đầu đến điều trị và theo dõi sau khám.
               </p>
             </div>
-            <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-7 sm:grid-cols-2 lg:grid-cols-4">
               {landingDoctors.map((doctor) => (
-                <div
-                  key={doctor.name}
-                  className="doctor-card"
-                >
-                  <UserAvatar
-                    avatar={doctor.avatar}
-                    name={doctor.name}
-                    email={doctor.email}
-                    cacheKey={doctor.updatedAt}
-                    size="xl"
-                    className="mx-auto mb-4 border-2 border-primary/20 bg-primary/10"
-                    fallbackClassName=""
-                  />
-                  <h3 className="mb-1 text-lg font-bold text-slate-900">
-                    {doctor.name}
-                  </h3>
-                  <p className="mb-4 text-sm font-medium text-primary">
-                    {doctor.specialty}
-                  </p>
-                  <div className="mb-4 flex flex-col gap-2 text-sm text-slate-500">
-                    <span>{doctor.experience}</span>
-                    <div className="flex items-center justify-center gap-1 text-yellow-400 transition-colors duration-300 group-hover:text-yellow-500">
-                      <Star className="h-4 w-4 fill-current transition-transform duration-300 group-hover:scale-125 motion-reduce:transform-none" />
-                      <span className="font-bold text-slate-900">
-                        {doctor.rating}
-                      </span>
-                    </div>
-                  </div>
-                  {doctor.id && (
-                    <Link
-                      to={`/doctors/${doctor.id}`}
-                      className="inline-flex items-center justify-center rounded-lg border border-primary/20 px-4 py-2 text-sm font-semibold text-primary transition hover:bg-primary hover:text-white"
-                    >
-                      Xem hồ sơ
-                    </Link>
-                  )}
-                </div>
+                <LandingDoctorCard key={doctor.id || doctor.name} doctor={doctor} />
               ))}
+            </div>
+            <div className="mt-10 text-center">
+              <button
+                type="button"
+                onClick={() => scrollTo("contact")}
+                className="inline-flex items-center gap-2 rounded-full border border-primary/20 px-6 py-3 font-semibold text-primary transition hover:bg-primary hover:text-white"
+              >
+                Nhận tư vấn chọn bác sĩ
+                <ArrowRight className="h-4 w-4" />
+              </button>
             </div>
           </div>
         </section>
@@ -506,7 +657,7 @@ const LandingPage = () => {
           </div>
         </section>
 
-        <section id="about" className="scroll-mt-20 py-14" style={{ background: "var(--surface-subtle)" }}>
+        <section id="about" className="scroll-mt-20 py-20 lg:py-24" style={{ background: "var(--surface-subtle)" }}>
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-2">
               <div>

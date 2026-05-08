@@ -1,14 +1,13 @@
 import mongoose from "mongoose";
 
-// Model riêng cho knowledge base entries (CRUD), khác với KnowledgeDocument (file upload RAG)
 const knowledgeSchema = new mongoose.Schema({
     title: {
         type: String,
-        required: [true, "Tiêu đề không được để trống"],
+        required: [true, "Tieu de khong duoc de trong"],
     },
     content: {
         type: String,
-        required: [true, "Nội dung không được để trống"],
+        required: [true, "Noi dung khong duoc de trong"],
     },
     category: {
         type: String,
@@ -25,9 +24,25 @@ const knowledgeSchema = new mongoose.Schema({
     },
     source: {
         type: String,
-        default: "manual",  // "manual" | "file:<filename>"
+        default: "manual",
     },
+    embedding: {
+        type: [Number],
+        default: undefined,
+        select: false,
+    },
+    embeddingProvider: {
+        type: String,
+        default: "",
+    },
+    embeddingModel: {
+        type: String,
+        default: "",
+    },
+    embeddedAt: Date,
 }, { timestamps: true });
+
+knowledgeSchema.index({ title: "text", content: "text", keywords: "text" });
 
 const Knowledge = mongoose.model("Knowledge", knowledgeSchema);
 

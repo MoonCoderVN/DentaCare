@@ -1,5 +1,23 @@
 import mongoose from "mongoose";
 
+const attachmentSchema = new mongoose.Schema(
+    {
+        fileName: { type: String, required: true },
+        originalName: { type: String, default: "" },
+        fileUrl: { type: String, required: true },
+        mimeType: { type: String, default: "" },
+        fileSize: { type: Number, default: 0 },
+        type: {
+            type: String,
+            enum: ["xray", "image", "document"],
+            default: "image",
+        },
+        uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        uploadedAt: { type: Date, default: Date.now },
+    },
+    { _id: true }
+);
+
 const examResultSchema = new mongoose.Schema({
     appointmentId: {
         type: mongoose.Schema.Types.ObjectId,
@@ -7,7 +25,6 @@ const examResultSchema = new mongoose.Schema({
         required: true,
         unique: true,
     },
-    // Lưu trực tiếp để cron job query không cần join qua Appointment
     patientId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
@@ -17,18 +34,23 @@ const examResultSchema = new mongoose.Schema({
         required: true,
     },
     treatment: String,
+    treatmentPlan: String,
     prescription: String,
     note: String,
+    notes: String,
     nextDate: Date,
-    // Đánh dấu đã gửi reminder tái khám — tránh gửi 2 lần
+    attachments: {
+        type: [attachmentSchema],
+        default: [],
+    },
     reminderSent: {
         type: Boolean,
         default: false,
     },
 }, { timestamps: true });
 
-// Index để cron job tìm nhanh
 examResultSchema.index({ nextDate: 1, reminderSent: 1 });
+examResultSchema.index({ patientId: 1, createdAt: -1 });
 
 const ExamResult = mongoose.model("ExamResult", examResultSchema);
 

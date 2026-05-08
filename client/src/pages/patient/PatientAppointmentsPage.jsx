@@ -37,7 +37,7 @@ const STATUS_FILTERS = [
   { value: "confirmed", label: "Đã xác nhận" },
   { value: "rescheduled", label: "Đã đổi lịch" },
   { value: "in_progress", label: "Đang khám" },
-  { value: "completed", label: "Hoàn thành" },
+  { value: "completed", label: "Đã khám" },
   { value: "cancelled", label: "Đã hủy" },
 ];
 
@@ -45,7 +45,7 @@ const STATUS_CONFIG = {
   pending: { label: "Chờ xác nhận", cls: "border-yellow-200 bg-yellow-50 text-yellow-700" },
   confirmed: { label: "Đã xác nhận", cls: "border-blue-200 bg-blue-50 text-blue-700" },
   in_progress: { label: "Đang khám", cls: "border-indigo-200 bg-indigo-50 text-indigo-700" },
-  completed: { label: "Hoàn thành", cls: "border-green-200 bg-green-50 text-green-700" },
+  completed: { label: "Đã khám", cls: "border-green-200 bg-green-50 text-green-700" },
   cancelled: { label: "Đã hủy", cls: "border-red-200 bg-red-50 text-red-700" },
   rescheduled: { label: "Đã đổi lịch", cls: "border-purple-200 bg-purple-50 text-purple-700" },
 };
@@ -62,7 +62,7 @@ const getStatusBadge = (appointment) => {
     pending:     <span className="badge-status-pending">Chờ xác nhận</span>,
     confirmed:   <span className="badge-status-confirmed">Đã xác nhận</span>,
     in_progress: <span className="badge-status-confirmed">Đang khám</span>,
-    completed:   <span className="badge-status-completed">Hoàn thành</span>,
+    completed:   <span className="badge-status-completed">Đã khám</span>,
     cancelled:   <span className="badge-status-cancelled">Đã hủy</span>,
     rescheduled: <span className="badge-status-pending">Đã đổi lịch</span>,
   };
